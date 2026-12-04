@@ -1,6 +1,7 @@
+import {cbsTeamPage,parseCbsResults,parseCbsRoster} from './cbs.mjs';
 import {probabilities, published, ranked} from './analysis.mjs';
 import {bettingSplits} from './splits.mjs';
-import {espn, parseEvents} from './schedule.mjs';
+import {centralDay, espn, parseEvents} from './schedule.mjs';
 import {getOdds, marketRows} from './odds.mjs';
 import {recordSpreads} from './history.mjs';
 
@@ -35,16 +36,36 @@ function projection([away,home], game, league) {
     (home['Points/game']+away['Allowed/game']+advantage)/2];
 }
 
+function espnRoster(data) {
+  function players(items) {
+    return items.flatMap(item => item.items ? players(item.items) :
+      item.displayName || item.fullName ? [{
+        '#':item.jersey, Player:item.displayName || item.fullName,
+        Position:item.position?.abbreviation, Status:item.status?.type,
+      }] : []);
+  }
+  return players(data.athletes ?? []);
+}
+
 export async function matchup(league, game, env) {
   const warnings = game.schedule_snapshot
     ? ['Live schedule unavailable. Matchup and archived lines are shown from published snapshots.'] : game.cbs_schedule ? ['Schedule from CBS Sports. Sportsbook lines from The Odds API when available.'] :
     game.odds_schedule ? ['ESPN schedule unavailable. Matchup and sportsbook lines come from The Odds API.'] : [];
   const year = game.season ?? Number(game.date.slice(0,4)) - Number(Number(game.date.slice(5,7)) < 3);
+  const ids = [game.aid,game.hid];
+  const cbsTeams = [game.away_cbs,game.home_cbs];
+  const cutoff = game.date_only ? game.date : centralDay(new Date(game.date));
   const sources = await Promise.allSettled([
     game.schedule_snapshot || game.odds_schedule || game.cbs_schedule ? {} : espn(league,'/summary',{event:game.id}),
-    ...[game.aid,game.hid].map(id => id ? espn(league,'/teams/'+id+'/schedule',{season:year}) : {}),
+    ...ids.map((id,i) => cbsTeams[i]
+      ? cbsTeamPage(cbsTeams[i],'schedule').then(html=>parseCbsResults(html,league,cutoff))
+      : id ? espn(league,'/teams/'+id+'/schedule',{season:year})
+        .then(data=>history(data.events ?? [],id,Date.parse(game.date))) : []),
     env.ODDS_API_KEY && !game.final && !game.date_only ? getOdds(league,env.ODDS_API_KEY) : [],
     bettingSplits({...game,final:game.final || game.date_only},league),
+    ...ids.map((id,i) => cbsTeams[i]
+      ? cbsTeamPage(cbsTeams[i],'roster').then(html=>parseCbsRoster(html,league))
+      : id ? espn(league,'/teams/'+id+'/roster',{}).then(espnRoster) : []),
   ]);
   const data = (index, warning, fallback) => {
     if (sources[index].status === 'fulfilled') return sources[index].value;
@@ -52,8 +73,8 @@ export async function matchup(league, game, env) {
     return fallback;
   };
   const detail = data(0,'ESPN matchup details unavailable.',{});
-  const logs = [game.aid,game.hid].map((id,i) => history(
-    data(i+1,'One team history feed is unavailable.',{}).events ?? [],id,Date.parse(game.date)));
+  const logs = ids.map((_,i) => data(i+1,'One team history feed is unavailable.',[]));
+  const rosters = ids.map((_,i) => data(i+5,'One team roster feed is unavailable.',[]));
   const teams = logs.map(teamStats);
   const recent = logs.flatMap((rows,i) => rows.slice(-5).reverse().map(row => ({
     Team:i === 0 ? game.away : game.home, Opponent:row.home ? row.game.away : row.game.home,
@@ -77,7 +98,10 @@ export async function matchup(league, game, env) {
   return {game, score, analysts:snapshot.analysts, analyst_records:snapshot.records,
     probabilities:probabilities(game,books,score,logs), ranked:ranked(books,game,detail,snapshot),
     ...data(4,'Betting splits unavailable.',{splits:[],splits_live:false}),
-    score_source:'Gridiron scoring baseline using season scoring and points allowed.',
-    books, teams, recent, injuries, history:spreadHistory, warnings,
+    score_source:score ? 'Projected from each team’s completed games, scoring and points allowed. Results: '+
+      (game.cbs_schedule ? 'CBS Sports.' : 'ESPN.') :
+      'A projection needs at least four completed games for each team.',
+    roster_source:game.cbs_schedule ? 'CBS Sports' : 'ESPN',
+    books, teams, recent, injuries, rosters, history:spreadHistory, warnings,
     retrieved:new Date().toISOString()};
 }
