@@ -20,8 +20,8 @@ export function published(game) {
     return day === entry.date && school(away,entry.away) && school(home,entry.home);
   }
   const exact = snapshots.find(row => row.id === game.id);
-  const original = exact ?? snapshots.find(row => row.type !== 'id' && match(row,game.away,game.home));
-  const reversed = !original && snapshots.find(row => row.type !== 'id' && match(row,game.home,game.away));
+  const original = exact ?? snapshots.find(row => (row.type !== 'id' || game.cbs_schedule) && match(row,game.away,game.home));
+  const reversed = !original && snapshots.find(row => (row.type !== 'id' || game.cbs_schedule) && match(row,game.home,game.away));
   const found = original || reversed;
   if (!found) return {analysts:[], records:[], estimates:[], books:[]};
   const keyFor = ([market,side,line]) => [market,reversed ? swap(side) : side,line];

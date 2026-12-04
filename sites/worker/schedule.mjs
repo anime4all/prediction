@@ -1,4 +1,5 @@
 import {fetchWithTimeout} from './fetch.mjs';
+import {cbsSchedule} from './cbs.mjs';
 import {getOdds} from './odds.mjs';
 import snapshots from './snapshots.mjs';
 const central = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', dateStyle: 'short' });
@@ -82,12 +83,12 @@ export async function espn(league, route, params) {
   throw new Error(failures.join('; '));
 }
 
-export async function gamesFor(league, [, start, end, filter], key) {
+export async function gamesFor(league, [label, start, end, filter], key) {
   const dates = value => value.replaceAll('-', '');
   const params = {dates: dates(start) + '-' + dates(end), limit:'400'};
   if (league === 'College Football') params.groups = '80';
   const inWindow = game => {
-    const day = centralDay(new Date(game.date));
+    const day = game.date_only ? game.date : centralDay(new Date(game.date));
     return start <= day && day <= end && (!filter || filter.test(game.event_label));
   };
   const sort = games => games.sort((left, right) => Date.parse(left.date) - Date.parse(right.date));
@@ -96,6 +97,15 @@ export async function gamesFor(league, [, start, end, filter], key) {
     if (!Array.isArray(result.events)) throw new Error('Scoreboard response missing events');
     return sort(parseEvents(result.events).filter(inWindow));
   } catch (error) {
+    if (!filter) {
+      try {
+        const cbsGames = (await cbsSchedule(league,label,'2026')).filter(inWindow);
+        if (cbsGames.length) return sort(cbsGames);
+      } catch (failure) {
+        console.warn('CBS Sports schedule unavailable', league,
+          String(failure?.message ?? failure).slice(0,180));
+      }
+    }
     if (key && !filter) {
       try {
         const odds = await getOdds(league,key);
