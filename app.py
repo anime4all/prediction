@@ -1697,15 +1697,26 @@ def main():
     @media (prefers-reduced-motion: reduce) {
         [data-testid="stButton"] button, [data-testid="stFormSubmitButton"] button {transition: none;}
     }
-    /* Hide the public hosting badge without removing sidebar or app-management controls. */
+    /* Hide native Streamlit viewer chrome, keeping the sidebar toggle and app widgets. */
     #GithubIcon,
+    #MainMenu,
+    [data-testid="stToolbarActions"],
+    [data-testid="stMainMenu"],
+    [data-testid="stAppDeployButton"],
     [data-testid="stAppViewerBadge"],
+    [data-testid="stHeader"] a[href*="github.com/anime4all"],
+    [data-testid="stHeader"] button[aria-label="Fork"],
+    [data-testid="stHeader"] [title="Fork"],
     [class*="viewerBadge_container"],
     [class*="viewerBadge_link"],
     [class*="viewerBadge_text"],
-    [class*="styles_viewerBadge"] {
+    [class*="styles_viewerBadge"],
+    [class*="viewerBadge_profile"],
+    [class*="viewerBadge_avatar"] {
         display: none !important;
     }
+    /* Do not hide the header or sidebar itself: mobile users need the sidebar toggle. */
+    [data-testid="stHeader"] {background: transparent; border-bottom: 0;}
     </style>""", unsafe_allow_html=True)
     header = st.empty()
     render_header(header, ())
