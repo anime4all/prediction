@@ -1697,6 +1697,15 @@ def main():
     @media (prefers-reduced-motion: reduce) {
         [data-testid="stButton"] button, [data-testid="stFormSubmitButton"] button {transition: none;}
     }
+    /* Hide the public hosting badge without removing sidebar or app-management controls. */
+    #GithubIcon,
+    [data-testid="stAppViewerBadge"],
+    [class*="viewerBadge_container"],
+    [class*="viewerBadge_link"],
+    [class*="viewerBadge_text"],
+    [class*="styles_viewerBadge"] {
+        display: none !important;
+    }
     </style>""", unsafe_allow_html=True)
     header = st.empty()
     render_header(header, ())
