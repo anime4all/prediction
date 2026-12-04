@@ -88,7 +88,9 @@ def schedule(league,start,end):
 def team_games(league,tid,year):
     return parse_events(get(espn(league)+'/teams/'+tid+'/schedule',{'season':year}))
 @st.cache_data(ttl=300,show_spinner=False)
-def summary(league,id): return get(espn(league)+'/summary',{'event':id})
+def summary(league, id):
+    detail = get(espn(league) + '/summary', {'event': id})
+    return dict(detail, _retrieved_at=now())
 @st.cache_data(ttl=21600,show_spinner=False)
 def odds_feed(league,key, include_more=False, refresh_window=None):
     sport='americanfootball_nfl' if league=='NFL' else 'americanfootball_ncaaf'
@@ -1524,6 +1526,23 @@ def explain_projection(game, detail, score, team_stats, logs, source_url):
                  f'with {home_score+away_score:.1f} combined. {shape}')
 
 
+def render_header(slot, timestamps):
+    valid = [local_time(value) for value in timestamps if value]
+    last = max(valid).strftime('%b %d · %I:%M %p CT') if valid else '—'
+    slot.markdown(f"""
+        <div class="gridiron-header">
+            <div class="gridiron-brand">
+                <div class="gridiron-mark" aria-hidden="true">GA</div>
+                <div>
+                    <div class="game-analysis-title" role="heading" aria-level="1">Game Analysis</div>
+                    <p class="gridiron-note">Football forecasts, sportsbook markets and analyst insights</p>
+                </div>
+            </div>
+            <div class="gridiron-tag">Last refreshed · {last}</div>
+        </div>
+    """, unsafe_allow_html=True)
+
+
 def main():
     st.set_page_config(page_title='Game Analysis', layout='wide', page_icon='🏈')
     st.markdown("""<style>
@@ -1580,11 +1599,12 @@ def main():
         display: grid; place-items: center; box-shadow: 0 5px 24px #0EA5E933;
         font-family: var(--grid-font); font-size: 1.05rem; font-weight: 800; letter-spacing: -.06em;
     }
-    .gridiron-header .gridiron-eyebrow {
-        color: var(--grid-focus); font: 700 .69rem var(--grid-font); letter-spacing: .15em; margin: 0 0 .22rem;
+    .gridiron-header .game-analysis-title {
+        color: #F4F7FF; margin: 0; font: 750 clamp(1.6rem, 3vw, 2.25rem)/1.1 var(--grid-font);
+        letter-spacing: -.025em;
     }
-    .gridiron-header h1 {margin: 0; padding: 0; font-size: clamp(1.6rem, 3vw, 2.25rem); line-height: 1.1;}
     .gridiron-header .gridiron-note {margin: .3rem 0 0; color: var(--grid-muted); font-size: .82rem;}
+    a[href$="#game-analysis"][aria-label="Link to heading"] {display: none;}
     .gridiron-header .gridiron-tag {
         color: #BAE6FD; background: #172B45; border: 1px solid #31547B; border-radius: 7px;
         padding: .48rem .75rem; white-space: nowrap; font: 600 .73rem var(--grid-font); letter-spacing: .03em;
@@ -1663,7 +1683,7 @@ def main():
     @media (max-width: 800px) {
         [data-testid="stAppViewContainer"] .main .block-container,
         [data-testid="stMainBlockContainer"], .block-container {padding: 3.35rem 1.15rem 2rem;}
-        .gridiron-header .gridiron-tag {display: none;}
+        .gridiron-header .gridiron-tag {white-space: normal; text-align: right;}
         .matchup-banner {padding: 1.1rem;}
         [data-testid="stMetric"] {padding: .75rem;}
     }
@@ -1678,19 +1698,8 @@ def main():
         [data-testid="stButton"] button, [data-testid="stFormSubmitButton"] button {transition: none;}
     }
     </style>""", unsafe_allow_html=True)
-    st.markdown("""
-        <div class="gridiron-header">
-            <div class="gridiron-brand">
-                <div class="gridiron-mark" aria-hidden="true">GA</div>
-                <div>
-                    <div class="gridiron-eyebrow">GRIDIRON ANALYTICS</div>
-                    <h1>Game Analysis</h1>
-                    <p class="gridiron-note">Football forecasts, sportsbook markets and analyst insights</p>
-                </div>
-            </div>
-            <div class="gridiron-tag">NFL / COLLEGE FOOTBALL</div>
-        </div>
-    """, unsafe_allow_html=True)
+    header = st.empty()
+    render_header(header, ())
     st.session_state.setdefault('league_tile', 'College Football')
     for column, (name, icon) in zip(st.columns(2), [('NFL', '🏈'), ('College Football', '🎓')]):
         column.button(f'{icon} {name}', type='primary' if st.session_state.league_tile == name else 'secondary',
@@ -1733,6 +1742,8 @@ def main():
         games = [game for game in load('Live', 'game')
                  if game.get('league') == league and start <= local_time(game['date']).date() <= end]
     games = round_games(games, (start, end), label)
+    refresh_times = [game.get('retrieved') for game in games]
+    render_header(header, refresh_times)
     if not games:
         st.info('No games have been listed for this week or round yet.' if not cached
                 else 'ESPN could not be reached and no saved games match these dates.')
@@ -1759,6 +1770,7 @@ def main():
             detail = summary(league, g['id'])
         except RuntimeError:
             detail = {}
+        refresh_times.append(detail.get('_retrieved_at'))
         year = g.get('season') or (int(g['date'][:4]) - (int(g['date'][5:7]) < 3))
         team_stats, logs = [], []
         for team_id in (g['aid'], g['hid']):
@@ -1789,6 +1801,7 @@ def main():
                 odds, credits, fetched = odds_feed(league, key, include_more,
                                                   int(datetime.now(UTC).timestamp() // 300) if auto_refresh else None)
                 live_rows = odds_rows(odds, g)
+                refresh_times.append(fetched)
                 st.sidebar.caption(f'Odds API credits remaining: {credits} · Retrieved {fetched}')
             except (RuntimeError, requests.RequestException, ValueError):
                 st.sidebar.warning('The Odds API could not return lines. Check your key or try again later.')
@@ -1806,6 +1819,7 @@ def main():
             for event in games if event['id'] != g['id'] and not event['final']
         ]
         history = record_spreads(history_game, detail, odds_history_rows, other_observations)
+    render_header(header, refresh_times)
     picks = analyst_picks('Live', g)
     analysis_tab, best_pick_tab = st.tabs(['Game forecast', 'Best pick dashboard'])
     with analysis_tab:
