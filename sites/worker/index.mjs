@@ -1,6 +1,6 @@
 import html from '../../native/index.html';
 import {matchup} from './matchup.mjs';
-import {centralDay, gamesFor, leagueSlugs, rounds} from './schedule.mjs';
+import {centralDay, gamesFor, leagueSlugs, publishedSchedule, rounds} from './schedule.mjs';
 
 const json = (body, status = 200) => Response.json(body, {
   status, headers: {'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'}
@@ -30,16 +30,20 @@ export default {
     const window = windows.find(([name]) => name === url.searchParams.get('week'));
     if (!window) return json({detail: 'Unknown schedule week'}, 400);
     const gameId = url.searchParams.get('game_id');
-    if (url.pathname === '/api/matchup' && !/^\d+$/.test(gameId ?? '')) {
+    if (url.pathname === '/api/matchup' && !/^(?:\d+|published-\d+)$/.test(gameId ?? '')) {
       return json({detail: 'Invalid game ID'}, 400);
     }
     let games;
+    const issues = [];
     try {
       games = await gamesFor(league, window);
-    } catch {
-      return json({detail: 'Schedule feed is unavailable'}, 503);
+    } catch (error) {
+      console.warn('ESPN schedule unavailable', league, String(error?.message ?? error).slice(0,400));
+      games = publishedSchedule(league,window);
+      if (!games.length) return json({detail:'Live schedule unavailable for this week. Try again or select a different week.'},503);
+      issues.push('Live schedule unavailable. Showing dated previews from published sources.');
     }
-    if (url.pathname === '/api/games') return json({games, issues: []});
+    if (url.pathname === '/api/games') return json({games, issues});
     const game = games.find(entry => entry.id === gameId);
     if (!game) return json({detail: 'Matchup not found in this schedule'}, 404);
     try {

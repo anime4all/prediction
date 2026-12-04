@@ -36,13 +36,14 @@ function projection([away,home], game, league) {
 }
 
 export async function matchup(league, game, env) {
-  const warnings = [];
+  const warnings = game.schedule_snapshot
+    ? ['Live schedule unavailable. Matchup and archived lines are shown from published snapshots.'] : [];
   const year = game.season ?? Number(game.date.slice(0,4)) - Number(Number(game.date.slice(5,7)) < 3);
   const sources = await Promise.allSettled([
-    espn(league,'/summary',{event:game.id}),
-    ...[game.aid,game.hid].map(id => espn(league,'/teams/'+id+'/schedule',{season:year})),
-    env.ODDS_API_KEY && !game.final ? getOdds(league,env.ODDS_API_KEY) : [],
-    bettingSplits(game,league),
+    game.schedule_snapshot ? {} : espn(league,'/summary',{event:game.id}),
+    ...[game.aid,game.hid].map(id => id ? espn(league,'/teams/'+id+'/schedule',{season:year}) : {}),
+    env.ODDS_API_KEY && !game.final && !game.date_only ? getOdds(league,env.ODDS_API_KEY) : [],
+    bettingSplits({...game,final:game.final || game.date_only},league),
   ]);
   const data = (index, warning, fallback) => {
     if (sources[index].status === 'fulfilled') return sources[index].value;

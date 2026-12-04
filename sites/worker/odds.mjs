@@ -1,3 +1,4 @@
+import {fetchWithTimeout} from './fetch.mjs';
 const normalize = name => String(name ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const price = value => value > 0 ? '+' + value : String(value);
 const formatSpread = value => value === 0 ? 'PK' : price(value);
@@ -12,7 +13,7 @@ export async function getOdds(league, key) {
   const url = new URL('/v4/sports/' + sport + '/odds', 'https://api.the-odds-api.com');
   url.search = new URLSearchParams({apiKey:key, regions:'us', markets:'spreads,h2h,totals', oddsFormat:'american'});
   const promise = (async () => {
-    const response = await fetch(url, {redirect:'error', signal:AbortSignal.timeout(8000)});
+    const response = await fetchWithTimeout(url, {redirect:'error'}, 8000);
     if (!response.ok) throw new Error('Odds feed unavailable');
     const result = await response.json();
     if (!Array.isArray(result)) throw new Error('Unexpected odds response');

@@ -1,3 +1,5 @@
+import {fetchWithTimeout} from './fetch.mjs';
+import snapshots from './snapshots.mjs';
 const central = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', dateStyle: 'short' });
 export const leagueSlugs = new Map([['NFL', 'nfl'], ['College Football', 'college-football']]);
 
@@ -64,17 +66,19 @@ export function parseEvents(events) {
 }
 
 export async function espn(league, route, params) {
+  const failures = [];
   for (const host of ['site.api.espn.com', 'site.web.api.espn.com']) {
     const url = new URL('/apis/site/v2/sports/football/' + leagueSlugs.get(league) + route, 'https://' + host);
     url.search = new URLSearchParams(params);
     try {
-      const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(6000) });
+      const response = await fetchWithTimeout(url, {redirect:'error',headers:{Accept:'application/json'}}, 6000);
       if (response.ok) return await response.json();
-    } catch {
-      // Try the second ESPN host when the primary request fails.
+      failures.push(host + ' HTTP ' + response.status);
+    } catch (error) {
+      failures.push(host + ' ' + String(error?.message ?? 'request failed').slice(0,180));
     }
   }
-  throw new Error('ESPN feed unavailable');
+  throw new Error(failures.join('; '));
 }
 
 export async function gamesFor(league, [, start, end, filter]) {
@@ -86,4 +90,14 @@ export async function gamesFor(league, [, start, end, filter]) {
     const day = centralDay(new Date(game.date));
     return start <= day && day <= end && (!filter || filter.test(game.event_label));
   }).sort((left, right) => Date.parse(left.date) - Date.parse(right.date));
+}
+
+export function publishedSchedule(league, [, start, end, filter]) {
+  if (league !== 'College Football' || filter) return [];
+  return snapshots.flatMap((row, index) => {
+    if (row.type === 'nfl' || row.date < start || row.date > end) return [];
+    return [{id:row.id || 'published-' + index, date:row.date,
+      date_only:true, away:row.away, home:row.home, status:'Published schedule snapshot',
+      source:'Published analyst preview', schedule_snapshot:true}];
+  }).sort((left,right) => left.date.localeCompare(right.date));
 }

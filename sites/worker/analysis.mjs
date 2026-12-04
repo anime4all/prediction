@@ -9,7 +9,7 @@ const sideName = (game,side) => ({Away:game.away, Home:game.home})[side] ?? side
 const swap = side => ({Away:'Home',Home:'Away'})[side] ?? side;
 
 export function published(game) {
-  const day = centralDay(new Date(game.date));
+  const day = game.date_only ? game.date : centralDay(new Date(game.date));
   function match(entry, away, home) {
     if (entry.type === 'nfl') {
       return day >= '2026-12-03' && day <= '2026-12-07' &&
