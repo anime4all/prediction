@@ -1,15 +1,25 @@
 """Native website API. Reuses the existing prediction engine; no Streamlit UI."""
 from pathlib import Path
 import os
+from secrets import compare_digest
 from datetime import datetime
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 import app as engine
 
-api = FastAPI(title="Dinh Predictions", docs_url=None, redoc_url=None)
+api = FastAPI(title="Dinh Predictions", docs_url=None, redoc_url=None, openapi_url=None)
 WEB = Path(__file__).parent / "native"
 api.mount("/assets", StaticFiles(directory=WEB), name="assets")
+
+@api.middleware("http")
+async def authorize_backend(request: Request, call_next):
+    expected = os.environ.get("NATIVE_BACKEND_TOKEN")
+    if expected or os.environ.get("PREDICTIONS_REQUIRE_AUTH") == "1":
+        supplied = request.headers.get("authorization", "").encode("utf-8")
+        if not expected or not compare_digest(supplied, f"Bearer {expected}".encode("utf-8")):
+            return JSONResponse({"detail": "Unauthorized"}, status_code=401)
+    return await call_next(request)
 
 @api.get("/")
 def home():
@@ -117,3 +127,4 @@ def matchup(league: str, week: str, game_id: str = Query(pattern=r"^[0-9]+$")):
             "ranked": engine.ranked_picks(game, detail, books, picks), "teams": teams, "recent": recent,
             "injuries": injuries, "history": history, "splits": splits, "splits_source": splits_url,
             "splits_live": splits_live, "warnings": warnings, "retrieved": engine.now()}
+

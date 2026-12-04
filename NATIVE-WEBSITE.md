@@ -31,3 +31,18 @@ Open http://127.0.0.1:8000. Set ODDS_API_KEY in the server environment if live o
 - Do not change or retire main until deployment and feature parity are verified.
 
 Proposed hostname: dinhpredictions.chatgpt.site (availability unverified).
+
+
+## ChatGPT Sites deployment using a separate Python host
+
+Build the Python service with `Dockerfile.native` and deploy it on an HTTPS
+container host. Mount a writable persistent volume at `/data` for SQLite and
+run one replica. Set `ODDS_API_KEY` and a strong random
+`NATIVE_BACKEND_TOKEN` using the Python host's secret settings. The container
+requires the token for all routes.
+
+Configure the ChatGPT Sites Worker with `NATIVE_BACKEND_ORIGIN` pointing at
+the Python host's HTTPS origin and store the same `NATIVE_BACKEND_TOKEN` as a
+runtime secret. Package `sites/index.js` at `dist/server/index.js`.
+Keep the Site owner-private while testing authenticated access, upstream odds,
+and persistence after a backend restart.

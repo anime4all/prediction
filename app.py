@@ -16,7 +16,7 @@ LEAGUES={'NFL':'nfl','College Football':'college-football'}
 def now(): return datetime.now(UTC).isoformat(timespec='seconds')
 @contextmanager
 def db(mode):
-    with closing(sqlite3.connect(ROOT/'live.sqlite')) as connection, connection:
+    with closing(sqlite3.connect(os.environ.get('PREDICTIONS_DB_PATH') or ROOT/'live.sqlite')) as connection, connection:
         connection.execute('CREATE TABLE IF NOT EXISTS records (kind TEXT, id TEXT, payload TEXT, PRIMARY KEY(kind,id))')
         yield connection
 def save(mode,kind,id,data):
@@ -1856,3 +1856,4 @@ def main():
 
 if __name__ == '__main__':
     main()
+
