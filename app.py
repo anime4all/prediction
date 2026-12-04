@@ -1430,23 +1430,167 @@ def explain_projection(game, detail, score, team_stats, logs, source_url):
 def main():
     st.set_page_config(page_title='Game Analysis', layout='wide', page_icon='🏈')
     st.markdown("""<style>
-    .stApp {background: radial-gradient(ellipse at 75% 0%, #153243 0%, #0c1523 52%, #080e19 100%); color: #eaf3ff;}
-    .block-container {max-width: 1250px; padding-top: 2.55rem;}
-    .matchup-banner {padding: 1.35rem 1.55rem; margin: .3rem 0 1.15rem; border: 1px solid #315568; border-radius: 18px;
-        background: linear-gradient(115deg,#162944,#143b48 72%,#174655); box-shadow: 0 12px 28px #0004;}
-    .matchup-banner h2 {margin: .2rem 0 .65rem; padding: 0; color: #fff;}
-    .matchup-logos {float: right; display: flex; gap: .75rem;}
-    .matchup-logos img {width: clamp(32px,6vw,64px); height: clamp(32px,6vw,64px); object-fit: contain;}
-    .matchup-pills {display: flex; flex-wrap: wrap; gap: .45rem;}
-    .matchup-pills span {color: #d7edf6; background: #09182c9c; border: 1px solid #ffffff20; border-radius: 999px;
-        padding: .25rem .67rem; font-size: .86rem;}
-    [data-testid="stMetric"] {padding: .7rem .9rem; background: #16283f; border: 1px solid #2e4860; border-radius: 12px;}
-    [data-testid="stMetricValue"] {font-size: clamp(1.25rem, 2.6vw, 2rem); white-space: normal;}
-    [data-testid="stMetricLabel"] {font-weight: 600;}
-    [data-testid="stVerticalBlockBorderWrapper"] {border-color: #36546b; background: #0d1b2b55;}
-    [data-testid="stHeadingWithActionElements"] h2 {padding-top: 1.1rem;}
+    :root {
+        --grid-bg: #101326;
+        --grid-panel: #1B2038;
+        --grid-panel-raised: #222944;
+        --grid-edge: #303957;
+        --grid-text: #E8EDF8;
+        --grid-muted: #A6B2CA;
+        --grid-accent: #38BDF8;
+        --grid-focus: #7DD3FC;
+        --grid-font: "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    .stApp {
+        background: radial-gradient(ellipse at 15% 0%, #202B50 0%, #151932 35%, #101326 70%);
+        color: var(--grid-text);
+    }
+    [data-testid="stAppViewContainer"] .main .block-container,
+    [data-testid="stMainBlockContainer"], .block-container {
+        max-width: 1480px;
+        padding: 3.8rem 2.2rem 3rem;
+    }
+    [data-testid="stHeader"] {background: #101326E6; border-bottom: 1px solid #303957;}
+    [data-testid="stSidebar"] {
+        background: #14182D;
+        border-right: 1px solid var(--grid-edge);
+    }
+    [data-testid="stSidebar"] [data-testid="stSidebarContent"] {padding-top: 1.1rem;}
+    .stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp h5,
+    .stApp p, .stApp li, .stApp label,
+    .stApp input, .stApp textarea, .stApp button:not([data-testid="stBaseButton-headerNoPadding"]),
+    [data-testid="stMetricValue"], [data-testid="stMetricLabel"],
+    [data-baseweb="select"] [role="combobox"], [data-baseweb="popover"] [role="option"] {
+        font-family: var(--grid-font);
+    }
+    .stApp h1, .stApp h2, .stApp h3, .stApp h4 {color: #F4F7FF; letter-spacing: -.025em;}
+    .stApp h2 {font-size: 1.32rem; font-weight: 700;}
+    .stApp h3 {font-size: 1.12rem; font-weight: 650;}
+    .stApp p, .stApp li {font-size: .92rem; line-height: 1.6;}
+    .stApp a {color: var(--grid-focus);}
+    .stApp a:hover {color: #BAE6FD;}
+    [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p,
+    [data-testid="stCaptionContainer"] span {color: var(--grid-muted); font-size: .79rem; line-height: 1.5;}
+    [data-testid="stWidgetLabel"] p {font-size: .82rem; color: #B9C5DC; font-weight: 600;}
+    .gridiron-header {
+        display: flex; align-items: center; gap: 1rem; justify-content: space-between;
+        padding: 0 0 1.05rem; margin: 0 0 .65rem; border-bottom: 1px solid var(--grid-edge);
+    }
+    .gridiron-brand {display: flex; align-items: center; gap: .9rem; min-width: 0;}
+    .gridiron-mark {
+        width: 48px; height: 48px; flex: 0 0 48px; border-radius: 13px;
+        background: linear-gradient(145deg, #1D4ED8, #0EA5E9); color: white;
+        display: grid; place-items: center; box-shadow: 0 5px 24px #0EA5E933;
+        font-family: var(--grid-font); font-size: 1.05rem; font-weight: 800; letter-spacing: -.06em;
+    }
+    .gridiron-header .gridiron-eyebrow {
+        color: var(--grid-focus); font: 700 .69rem var(--grid-font); letter-spacing: .15em; margin: 0 0 .22rem;
+    }
+    .gridiron-header h1 {margin: 0; padding: 0; font-size: clamp(1.6rem, 3vw, 2.25rem); line-height: 1.1;}
+    .gridiron-header .gridiron-note {margin: .3rem 0 0; color: var(--grid-muted); font-size: .82rem;}
+    .gridiron-header .gridiron-tag {
+        color: #BAE6FD; background: #172B45; border: 1px solid #31547B; border-radius: 7px;
+        padding: .48rem .75rem; white-space: nowrap; font: 600 .73rem var(--grid-font); letter-spacing: .03em;
+    }
+    .matchup-banner {
+        position: relative; overflow: hidden; padding: 1.55rem 1.6rem; margin: .45rem 0 .85rem;
+        border: 1px solid #3A4B76; border-radius: 15px;
+        background: linear-gradient(115deg, #232B53 0%, #222749 45%, #1B3153 100%);
+        box-shadow: 0 8px 26px #080A1755;
+    }
+    .matchup-banner h2 {margin: .2rem 0 .8rem; padding: 0; color: #F4F7FF; font-size: clamp(1.25rem, 2.7vw, 1.9rem); font-weight: 750; line-height: 1.25;}
+    .matchup-logos {float: right; display: flex; align-items: center; gap: .6rem; margin-left: 1rem;}
+    .matchup-logos img {
+        width: clamp(36px, 6vw, 68px); height: clamp(36px, 6vw, 68px); object-fit: contain;
+        padding: 6px; border-radius: 12px; border: 1px solid #FFFFFF20; background: #11162B99;
+    }
+    .matchup-pills {display: flex; flex-wrap: wrap; gap: .4rem;}
+    .matchup-pills span {
+        color: #C5D2E9; background: #12182E99; border: 1px solid #FFFFFF1C; border-radius: 6px;
+        padding: .3rem .6rem; font: 500 .77rem var(--grid-font);
+    }
+    [data-testid="stMetric"] {
+        min-width: 0; padding: .9rem 1rem; background: var(--grid-panel);
+        border: 1px solid var(--grid-edge); border-radius: 11px;
+    }
+    [data-testid="stMetricValue"] {
+        color: #F1F5FF; font-size: clamp(1.25rem, 2.5vw, 2.05rem); font-weight: 730;
+        letter-spacing: -.04em; font-variant-numeric: tabular-nums; white-space: normal; overflow-wrap: anywhere;
+    }
+    [data-testid="stMetricLabel"] p {font-size: .78rem; color: #ACBAD2; font-weight: 600;}
+    [data-testid="stVerticalBlockBorderWrapper"],
+    [data-testid="stVerticalBlock"][data-border="true"] {
+        border-color: var(--grid-edge); background: #171C33; border-radius: 12px;
+    }
+    [data-testid="stHeadingWithActionElements"] h2 {padding-top: .75rem;}
+    [data-testid="stDataFrame"], [data-testid="stTable"] {
+        border: 1px solid var(--grid-edge); border-radius: 10px; overflow: hidden;
+        background: var(--grid-panel);
+    }
+    [data-testid="stTable"] th {background: var(--grid-panel-raised); color: #C0CDE4;}
+    [data-testid="stTable"] td {border-color: var(--grid-edge); font-variant-numeric: tabular-nums;}
+    [data-baseweb="select"] > div, [data-baseweb="input"], [data-baseweb="textarea"] {
+        background: var(--grid-panel); border-color: var(--grid-edge); border-radius: 9px;
+    }
+    [data-baseweb="select"] > div:focus-within, [data-baseweb="input"]:focus-within,
+    [data-baseweb="textarea"]:focus-within {border-color: var(--grid-focus);}
+    [data-baseweb="popover"] [role="listbox"] {background: var(--grid-panel-raised);}
+    [data-baseweb="popover"] [role="option"] {color: var(--grid-text);}
+    [data-testid="stButton"] button, [data-testid="stFormSubmitButton"] button {
+        min-height: 2.5rem; border-radius: 8px; font-weight: 650;
+        color: #BAE6FD; border: 1px solid #3B719B; background: #1B3150;
+        transition: background .15s ease, border-color .15s ease;
+    }
+    [data-testid="stButton"] button:hover, [data-testid="stFormSubmitButton"] button:hover {
+        background: #25466A; border-color: var(--grid-focus); color: white;
+    }
+    [data-testid="stButton"] button:focus-visible, [data-testid="stFormSubmitButton"] button:focus-visible {
+        outline: 2px solid var(--grid-focus); outline-offset: 2px;
+    }
+    [data-testid="stButton"] button:disabled {opacity: .55; cursor: not-allowed;}
+    [data-testid="stTabs"] [role="tablist"] {
+        background: #171C33; border: 1px solid var(--grid-edge); border-radius: 10px;
+        padding: .3rem; gap: .25rem; flex-wrap: wrap;
+    }
+    [data-testid="stTabs"] [role="tab"] {
+        min-height: 2.6rem; border-radius: 7px; padding: .35rem 1rem; color: #B1BDD5;
+        font-weight: 650;
+    }
+    [data-testid="stTabs"] [role="tab"][aria-selected="true"] {background: #263A5C; color: #D4F0FF;}
+    [data-testid="stTabs"] [data-baseweb="tab-highlight"] {background: var(--grid-accent);}
+    [data-testid="stExpander"] details {background: #181E35; border: 1px solid var(--grid-edge); border-radius: 10px;}
+    [data-testid="stExpander"] summary {color: #DDE7F8;}
+    @media (max-width: 800px) {
+        [data-testid="stAppViewContainer"] .main .block-container,
+        [data-testid="stMainBlockContainer"], .block-container {padding: 3.35rem 1.15rem 2rem;}
+        .gridiron-header .gridiron-tag {display: none;}
+        .matchup-banner {padding: 1.1rem;}
+        [data-testid="stMetric"] {padding: .75rem;}
+    }
+    @media (max-width: 480px) {
+        .gridiron-header {gap: .5rem;}
+        .gridiron-brand {gap: .65rem;}
+        .gridiron-mark {width: 40px; height: 40px; flex-basis: 40px;}
+        .matchup-logos {float: none; margin: 0 0 .65rem;}
+        [data-testid="stTabs"] [role="tab"] {padding: .3rem .6rem; font-size: .83rem;}
+    }
+    @media (prefers-reduced-motion: reduce) {
+        [data-testid="stButton"] button, [data-testid="stFormSubmitButton"] button {transition: none;}
+    }
     </style>""", unsafe_allow_html=True)
-    st.title('🏈 Game Analysis')
+    st.markdown("""
+        <div class="gridiron-header">
+            <div class="gridiron-brand">
+                <div class="gridiron-mark" aria-hidden="true">GA</div>
+                <div>
+                    <div class="gridiron-eyebrow">GRIDIRON ANALYTICS</div>
+                    <h1>Game Analysis</h1>
+                    <p class="gridiron-note">Football forecasts, sportsbook markets and analyst insights</p>
+                </div>
+            </div>
+            <div class="gridiron-tag">NFL / COLLEGE FOOTBALL</div>
+        </div>
+    """, unsafe_allow_html=True)
     league_col, week_col = st.columns([1, 2])
     league = league_col.selectbox('League', list(LEAGUES), index=1)
     today = pd.Timestamp.now(tz=CENTRAL).date()
