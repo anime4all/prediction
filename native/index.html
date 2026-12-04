@@ -22,24 +22,58 @@ function link(value){try{let u=new URL(value);if(u.protocol!=="https:")return nu
 function table(id,rows,columns){const root=el(id);root.replaceChildren();if(!rows||!rows.length){root.append(make("p","No verified data available.","empty"));return}const keys=columns||Array.from(new Set(rows.flatMap(Object.keys))), t=make("table"), head=make("thead"), hr=make("tr");keys.forEach(k=>hr.append(make("th",k)));head.append(hr);t.append(head);const body=make("tbody");rows.forEach(r=>{let tr=make("tr");keys.forEach(k=>{let td=make("td");let v=r[k];let a=(k==="Source"&&v)?link(v):null;if(a)td.append(a);else td.textContent=v===null||v===undefined||v===""?"—":Array.isArray(v)?v.join(" / "):String(v);tr.append(td)});body.append(tr)});t.append(body);const wrap=make("div",undefined,"table-wrap");wrap.append(t);root.append(wrap)}
 function option(select,value,label){const o=make("option",label);o.value=value;select.append(o)}
 function time(d){return new Date(d).toLocaleString("en-US",{timeZone:"America/Chicago",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"})}
-let seq=0, controller, analystRows=[];
+let seq=0, controller, busy=false, analystRows=[];
 function renderAnalysts(){const publisher=el("analyst-publisher").value, rows=analystRows.filter(row=>!publisher||row.Publisher===publisher);el("analyst-count").textContent=rows.length?rows.length+" published "+(rows.length===1?"pick":"picks")+" · Odds shown at publication when available.":(publisher?"No verified "+publisher+" pick for this matchup.":"No verified analyst pick for this matchup.");table("picks",rows,["Publisher","Analyst","Market","Pick","Published odds","Notes","Source"])}
 async function request(path,params,signal){const response=await fetch(path+"?"+new URLSearchParams(params),{signal});if(!response.ok){const error=await response.json().catch(()=>({}));throw Error(typeof error.detail==="string"?error.detail:"Data request failed ("+response.status+").")}return response.json()}
-function run(task){if(controller)controller.abort();controller=new AbortController();const id=++seq,signal=controller.signal;el("data").hidden=true;status("Loading verified source data…");task(signal,id).catch(e=>{if(id===seq&&e.name!=="AbortError")status(e.message+" Please try Refresh.")})}
+function run(task,{background=false}={}){if(controller)controller.abort();controller=new AbortController();const id=++seq,signal=controller.signal;busy=true;if(!background){el("data").hidden=true;status("Loading verified source data…")}task(signal,id).catch(e=>{if(id===seq&&e.name!=="AbortError")status(background?"Update failed. Showing the last loaded matchup.":e.message+" Please try Refresh.")}).finally(()=>{if(id===seq)busy=false})}
 function gameTime(g){return g.period||(g.date_only?new Date(g.date+"T12:00:00Z").toLocaleDateString("en-US",{timeZone:"America/Chicago",month:"short",day:"numeric"}):time(g.date))}
 function team(id,g,side){const root=el(id);root.replaceChildren();let url=g[side+"_logo"];try{let u=new URL(url);if(u.protocol==="https:"&&["a.espncdn.com","a1.espncdn.com","sports.cbsimg.net"].includes(u.hostname)){const img=make("img");img.src=u.href;img.alt="";root.append(img)}}catch{}root.append(make("span",g[side]))}
 function kpi(label,value){const d=make("div",undefined,"kpi");d.append(make("small",label),make("strong",value));return d}
+function renderPickCards(d){
+  const root=el("ranked"), g=d.game;
+  root.replaceChildren();
+  for(const market of ["Spread","Moneyline","Total"]){
+    const r=(d.ranked||[]).find(row=>row.key[0]===market);
+    const card=make("div",undefined,"pick");
+    card.append(make("h3",market==="Total"?"Over/Under":market));
+    if(r){
+      const [,side,line]=r.key;
+      const name=side==="Away"?g.away:side==="Home"?g.home:side;
+      const quote=r.book.Sportsbook+" "+(r.price>0?"+":"")+r.price;
+      card.append(make("b",name+(line===null?"":" "+(line>0&&market==="Spread"?"+":"")+line)));
+      if(r.quote_only){
+        card.append(make("span","Sportsbook line · model comparison unavailable"),make("span",quote));
+      }else{
+        card.append(make("span",r.recommended?"Qualified pick":r.archived?"Archived comparison":"Top comparison · no qualified pick"),
+          make("span","Estimate "+pct(r.chance)+" · Break-even "+pct(r.break_even)+" · "+quote),
+          make("small","Models: "+Object.keys(r.models).join(", ")+(r.baseline?" · push outcomes excluded":"")));
+        if(r.reasons?.length)card.append(make("small","Why it didn’t qualify: "+r.reasons.join("; ")));
+      }
+      if(Number.isFinite(Date.parse(r.updated)))card.append(make("small","Sportsbook updated "+time(r.updated),"muted"));
+    }else if(d.score && market!=="Moneyline"){
+      const [away,home]=d.score, margin=home-away;
+      const estimate=market==="Spread"?(Math.abs(margin)<0.05?"Even":(margin>0?g.home:g.away)+" by "+score(Math.abs(margin))):score(away+home)+" total points";
+      card.append(make("b",estimate),make("span","Model projection · current sportsbook line unavailable"));
+    }else{
+      card.append(make("p","No current line or model comparison available.","empty"));
+    }
+    root.append(card);
+  }
+}
 function render(d){let g=d.game;el("kickoff").textContent=[gameTime(g),g.venue,g.status].filter(Boolean).join(" · ");team("away",g,"away");team("home",g,"home");let s=d.score, winner=s?(s[0]===s[1]?"Even":s[0]>s[1]?g.away:g.home):"Unavailable";el("kpis").replaceChildren(kpi("Projected winner",winner),kpi("Projected score",s?score(s[0])+" – "+score(s[1]):"—"),kpi("Projected total",s?score(s[0]+s[1]):"—"));el("score-source").textContent=d.score_source||"";el("warnings").replaceChildren(...(d.warnings||[]).map(t=>make("div",t,"notice")));
 table("books",d.books,["Sportsbook",g.away,g.home,"Away ML","Home ML","Over","Under","Feed","Source"]);table("probabilities",d.probabilities);analystRows=d.analysts||[];renderAnalysts();
 table("records",(d.analyst_records||[]).map(r=>({Analyst:r.name,Market:r.key[0],Record:r.record?r.record.join("-"):"—",Rate:pct(r.rate),Status:r.status,Source:r.source})));
 table("teamstats",(d.teams||[]).map((r,i)=>({Team:i===0?g.away:g.home,...r})));table("recent",d.recent);el("roster-source").textContent=(d.rosters||[]).some(rows=>rows.length)
   ?d.roster_source:"A confirmed game-day active list is unavailable. Check the injury report below for players with a reported status.";["away","home"].forEach((side,i)=>{const rows=d.rosters?.[i]||[];el(side+"-roster-label").textContent=g[side]+(rows.length?" ("+rows.length+")":"");el(side+"-roster-label").parentElement.hidden=!rows.length;table(side+"-roster",rows)});el("injury-note").textContent=d.injuries?.length?"Reported statuses can change before kickoff. An unlisted player’s game status is unconfirmed.":"No injury report is available from the site’s sources for this matchup.";table("injuries",d.injuries,["Team","Player","Position","Injury","Status","Updated","Source"]);table("history",d.history);
 el("split-note").textContent=d.splits_live?"Latest available published splits":"Published snapshot or unavailable; not a live quote.";table("split-table",d.splits);
-const root=el("ranked");root.replaceChildren();for(const market of ["Spread","Moneyline","Total"]){const r=(d.ranked||[]).find(x=>x.key[0]===market);const card=make("div",undefined,"pick");card.append(make("h3",market));if(r){const [m,side,line]=r.key;const name=side==="Away"?g.away:side==="Home"?g.home:side;card.append(make("b",name+(line===null?"":" "+(line>0&&m==="Spread"?"+":"")+line)),make("span",r.recommended?"Qualified pick":r.archived?"Archived comparison":"Top comparison · no qualified pick"),make("span","Estimate "+pct(r.chance)+" · Break-even "+pct(r.break_even)+" · "+r.book.Sportsbook+" "+(r.price>0?"+":"")+r.price),make("small","Models: "+Object.keys(r.models).join(", ")+(r.baseline?" · push outcomes excluded":"")));if(r.reasons?.length)card.append(make("small","Why it didn’t qualify: "+r.reasons.join("; ")))}else card.append(make("p","No matching forecast and priced line.","empty"));root.append(card)}
+renderPickCards(d);
+
 el("data").hidden=false;status("Data retrieved "+time(d.retrieved)+" · source snapshots may be older")}
 async function loadGame(signal,id){if(!el("game").value){status("No listed games.");return}let d=await request("/api/matchup",{league:el("league").value,week:el("week").value,game_id:el("game").value},signal);if(id===seq)render(d)}
-async function loadGames(signal,id){let d=await request("/api/games",{league:el("league").value,week:el("week").value},signal);if(id!==seq)return;let sel=el("game");sel.replaceChildren();d.games.forEach(g=>option(sel,g.id,gameTime(g)+" — "+g.away+" vs. "+g.home));let upcoming=d.games.find(g=>!g.final);if(upcoming)sel.value=upcoming.id;await loadGame(signal,id)}
+async function loadGames(signal,id,preserve=false){const previous=preserve?el("game").value:"";let d=await request("/api/games",{league:el("league").value,week:el("week").value},signal);if(id!==seq)return;let sel=el("game");sel.replaceChildren();d.games.forEach(g=>option(sel,g.id,gameTime(g)+" — "+g.away+" vs. "+g.home));let upcoming=d.games.find(g=>!g.final);if(previous&&d.games.some(g=>g.id===previous))sel.value=previous;else if(upcoming)sel.value=upcoming.id;await loadGame(signal,id)}
 async function loadRounds(signal,id){let d=await request("/api/rounds",{league:el("league").value},signal);if(id!==seq)return;let sel=el("week");sel.replaceChildren();d.rounds.forEach(r=>option(sel,r,r));sel.value=d.default;await loadGames(signal,id)}
-el("analyst-publisher").addEventListener("change",renderAnalysts);el("league").addEventListener("change",()=>run(loadRounds));el("week").addEventListener("change",()=>run(loadGames));el("game").addEventListener("change",()=>run(loadGame));el("refresh").addEventListener("click",()=>run(el("week").value?loadGames:loadRounds));run(loadRounds);
+el("analyst-publisher").addEventListener("change",renderAnalysts);el("league").addEventListener("change",()=>run(loadRounds));el("week").addEventListener("change",()=>run(loadGames));el("game").addEventListener("change",()=>run(loadGame));el("refresh").addEventListener("click",()=>run(el("week").value?(signal,id)=>loadGames(signal,id,true):loadRounds));
+setInterval(()=>{if(!document.hidden&&!busy&&el("game").value)run(loadGame,{background:true})},5*60*1000);
+run(loadRounds);
 </script></body></html>
 

@@ -88,6 +88,7 @@ export function ranked(books, game, detail, published, score, logs = [[],[]]) {
   const margin = simulatedResults(score,logs,true);
   const total = simulatedResults(score,logs,false);
   const best = new Map();
+  const marketQuotes = new Map();
   const markets = [['Moneyline','Away','Away ML'],['Moneyline','Home','Home ML'],
     ['Spread','Away',game.away],['Spread','Home',game.home],['Total','Over','Over'],['Total','Under','Under']];
   for (const book of books) {
@@ -98,7 +99,12 @@ export function ranked(books, game, detail, published, score, logs = [[],[]]) {
       const id = encode(key);
       const external = modelsByKey.get(id);
       const baseline = external ? null : modelChance(market === 'Total' ? total : margin,market,side,line);
-      if (!external && baseline === null) continue;
+      if (!external && baseline === null) {
+        if (/snapshot/i.test(book.Feed ?? '')) continue;
+        if (!marketQuotes.has(market)) marketQuotes.set(market,[]);
+        marketQuotes.get(market).push({key, price, book, updated:book.quote_updated?.[column], quote_only:true});
+        continue;
+      }
       const models = external ?? {'Gridiron scoring model':[baseline,null]};
       const break_even = implied(price);
       const archived = /snapshot/i.test(book.Feed ?? '');
@@ -115,12 +121,18 @@ export function ranked(books, game, detail, published, score, logs = [[],[]]) {
         ...(!backing.length ? ['no qualifying analyst at this selection and line'] : []),
       ];
       best.set(id,{key,price,book,models,break_even,backing,chance,gap,archived,reasons,
-        baseline:!external,recommended:!reasons.length});
+        updated:book.quote_updated?.[column],baseline:!external,recommended:!reasons.length});
     }
   }
-  return [...best.values()].sort((a,b) => Number(b.recommended)-Number(a.recommended) ||
+  const rankedRows = [...best.values()].sort((a,b) => Number(b.recommended)-Number(a.recommended) ||
     Number(a.archived)-Number(b.archived) || b.gap-a.gap ||
     b.backing.length-a.backing.length || Object.keys(b.models).length-Object.keys(a.models).length);
+  for (const [market, quotes] of marketQuotes) {
+    if (rankedRows.some(row=>row.key[0]===market && !row.archived)) continue;
+    quotes.sort((left,right)=>(Date.parse(right.updated) || 0)-(Date.parse(left.updated) || 0));
+    rankedRows.unshift(quotes[0]);
+  }
+  return rankedRows;
 }
 
 export function probabilities(game, books, score, logs) {
