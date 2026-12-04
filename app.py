@@ -910,6 +910,16 @@ def publisher(url):
 
 
 def add_published_books(game, books, totals):
+    matchup = nfl_week13_match(game)
+    if matchup and matchup[0] == 'Seahawks' and 'DraftKings' not in books:
+        favorite = game[matchup[1].lower()]
+        opponent = game[matchup[2].lower()]
+        away_ml, home_ml = ('+237', '-290') if matchup[1] == 'Home' else ('-290', '+237')
+        books['DraftKings'] = {'Sportsbook': 'DraftKings', favorite: '-6.5 (-115)',
+                              opponent: '+6.5 (-105)', 'Away ML': away_ml, 'Home ML': home_ml,
+                              'Over': '51.5 (-114)', 'Under': '51.5 (-105)',
+                              'Feed': 'DraftKings Network snapshot · Dec. 4, 2026', 'Source': DK_SEATTLE_ODDS}
+        totals.setdefault('DraftKings (Dec. 4 snapshot)', 51.5)
     snapshot = BOOK_SNAPSHOTS.get(game['id'])
     if not snapshot and championship_match(game)[0] == 'Jacksonville State':
         snapshot = BOOK_SNAPSHOTS[LIBERTY_GAME]
@@ -1167,13 +1177,58 @@ NFL_TRACK_RECORDS = {
     'Bobby Kownack': ((112, 66, 1), (84, 93, 2)),
     'Dan Parr': ((119, 59, 1), (82, 95, 2)),
 }
-CBS_NFL_WEEK13_EISENBERG = {
-    'Bengals': ('Browns', 7), 'Lions': ('Lions', -5.5), 'Packers': ('Saints', 7),
-    'Bears': ('Jaguars', 3.5), 'Buccaneers': ('Chargers', 7), '49ers': ('Giants', 6.5),
-    'Commanders': ('Titans', 5.5), 'Broncos': ('Dolphins', 15), 'Eagles': ('Eagles', -4.5),
-    'Bills': ('Patriots', 9.5), 'Vikings': ('Panthers', 6.5), 'Texans': ('Steelers', 2.5),
-    'Seahawks': ('Cowboys', 6.5),
+CBS_NFL_SU = 'https://www.cbssports.com/nfl/picks/experts/straight-up/13/'
+CBS_NFL_PANEL = [
+    ('Pete Prisco', (114, 64, 1), (80, 94, 5)),
+    ('Jared Dubin', (115, 62, 1), (90, 84, 5)),
+    ('Ryan Wilson', (117, 61, 1), (84, 90, 5)),
+    ('John Breech', (112, 66, 1), (84, 90, 5)),
+    ('Tyler Sullivan', (119, 59, 1), (86, 88, 5)),
+    ('Dave Richard', (118, 60, 1), (91, 83, 5)),
+    ('Jamey Eisenberg', (123, 55, 1), (99, 75, 5)),
+]
+# A is the Dimers Week 13 favorite, B is its opponent. Columns follow the CBS panel.
+CBS_NFL_PICKS = {
+    'Chiefs': ('AABBBBB', 'AABBBBB', 2.5),
+    'Bengals': ('AAAAAAA', 'AAABBBB', 7),
+    'Lions': ('AAAAAAA', 'BAAAAAA', 5.5),
+    'Packers': ('AAAAAAA', 'AAAAAAB', 7),
+    'Bears': ('AAAAAAA', 'AAAAAAB', 3.5),
+    'Buccaneers': ('AAAAAAA', 'BBBAAAB', 7),
+    '49ers': ('AAAAAAA', 'BABBABB', 6.5),
+    'Commanders': ('AAAABAA', 'BBABBBB', 5.5),
+    'Broncos': ('AAAAAAA', 'ABBBABB', 15),
+    'Eagles': ('AAAAAAA', 'AAAAAAA', 4.5),
+    'Bills': ('AAAAAAA', 'AABABAB', 9.5),
+    'Vikings': ('AAAAAAA', 'BBBAABB', 6.5),
+    'Texans': ('BABABBB', 'BABABBB', 2.5),
+    'Seahawks': ('AAAAAAA', 'ABAAAAB', 6.5),
 }
+# Dimers pregame snapshot: favorite's spread, cover chance, total line, over chance.
+NFL_WEEK13_MARKETS = {
+    'Commanders': (-3.5, .51, 42.5, .46), 'Packers': (-5.5, .52, 43.5, .53),
+    '49ers': (-6.5, .50, 46.5, .53), 'Bears': (-2.5, .50, 44.5, .44),
+    'Buccaneers': (-6, .55, 41.5, .47), 'Lions': (-4.5, .57, 54.5, .48),
+    'Bengals': (-7.5, .51, 42.5, .42), 'Eagles': (-5, .47, 38.5, .49),
+    'Broncos': (-16.5, .47, 36.5, .48), 'Bills': (-9.5, .50, 44.5, .46),
+    'Vikings': (-6.5, .50, 44.5, .52), 'Texans': (-2.5, .55, 38.5, .42),
+    'Seahawks': (-6.5, .476, 51.5, .475),
+}
+DIMERS_NFL_MARKETS = 'https://www.dimers.com/nfl/live-bets'
+DIMERS_SEATTLE = 'https://www.dimers.com/nfl/predictions/2026_13_sea_dal'
+STATZ_SEATTLE = 'https://statz.ai/nfl/news/cowboys-vs-seahawks-prediction-picks-odds-december-7-2026'
+DK_SEATTLE_ODDS = 'https://dknetwork.draftkings.com/moneyline-total-spread/?tb_eg=88808'
+
+
+def nfl_week13_match(game):
+    if not date(2026, 12, 3) <= local_time(game['date']).date() <= date(2026, 12, 7):
+        return None
+    for opponent, favorite, chance in NFL_WEEK13:
+        for side, other in [('Away', 'Home'), ('Home', 'Away')]:
+            if (game[side.lower()].endswith(' ' + favorite)
+                    and game[other.lower()].endswith(' ' + opponent)):
+                return favorite, side, other, chance
+    return None
 
 
 def cbs_college_picks(game):
@@ -1194,15 +1249,19 @@ def cbs_college_picks(game):
 
 
 def cbs_nfl_pick(game):
-    if not nfl_week13_picks(game):
+    matchup = nfl_week13_match(game)
+    if not matchup:
         return []
-    names = {game[side].split()[-1]: side.title() for side in ('away', 'home')}
-    for team in names:
-        selection, line = CBS_NFL_WEEK13_EISENBERG.get(team, (None, None))
-        if selection in names:
-            return [('Jamey Eisenberg', 'Spread', names[selection], line, 'CBS Week 13 panel', CBS_NFL_ATS)]
-    return []
-
+    favorite, side, other, _ = matchup
+    straight, spreads, points = CBS_NFL_PICKS[favorite]
+    sides = {'A': side, 'B': other}
+    return [
+        pick
+        for (name, _, _), winner, ats in zip(CBS_NFL_PANEL, straight, spreads)
+        for pick in [(name, 'Moneyline', sides[winner], 0, 'CBS Week 13 panel', CBS_NFL_SU),
+                     (name, 'Spread', sides[ats], -points if ats == 'A' else points,
+                      'CBS Week 13 panel', CBS_NFL_ATS)]
+    ]
 
 def analyst_track_records(game):
     if game['id'] == ACC_TITLE_GAME or championship_match(game)[0] in CBS_COLLEGE_PICKS:
@@ -1213,8 +1272,10 @@ def analyst_track_records(game):
         records = {(name, market): (record, NFL_RECORDS_SOURCE)
                    for name, (straight, spread) in NFL_TRACK_RECORDS.items()
                    for market, record in [('Moneyline', straight), ('Spread', spread)]}
-        # CBS's displayed aggregate includes his 0–1 start to Week 13.
-        records['Jamey Eisenberg', 'Spread'] = ((99, 75, 5), CBS_NFL_ATS)
+        records.update({(name, market): (record, source)
+                        for name, straight, spread in CBS_NFL_PANEL
+                        for market, record, source in [('Moneyline', straight, CBS_NFL_SU),
+                                                       ('Spread', spread, CBS_NFL_ATS)]})
         return records
     return {}
 
@@ -1285,6 +1346,22 @@ def researched_probabilities(game, detail):
                 first, second = ('Total', 'Over', line), ('Total', 'Under', line)
             estimates.setdefault(first, {})[source] = (chance, url)
             estimates.setdefault(second, {})[source] = (1 - chance, url)
+    matchup = nfl_week13_match(game)
+    if matchup and matchup[0] in NFL_WEEK13_MARKETS:
+        favorite, side, other, _ = matchup
+        spread, cover, total, over = NFL_WEEK13_MARKETS[favorite]
+        projections = [('Dimers', DIMERS_SEATTLE if favorite == 'Seahawks' else DIMERS_NFL_MARKETS,
+                        [('Spread', side, spread, cover), ('Spread', other, -spread, 1 - cover),
+                         ('Total', 'Over', total, over), ('Total', 'Under', total, 1 - over)])]
+        if favorite == 'Seahawks':
+            projections.append(('Statz', STATZ_SEATTLE, [
+                ('Moneyline', side, None, .65), ('Moneyline', other, None, .35),
+                ('Spread', side, -6.5, .46), ('Spread', other, 6.5, .54),
+                ('Total', 'Over', 51.5, .43), ('Total', 'Under', 51.5, .57),
+            ]))
+        for name, url, values in projections:
+            for market, selection, line, chance in values:
+                estimates.setdefault((market, selection, line), {})[name] = (chance, url)
     return estimates
 
 
@@ -1326,6 +1403,7 @@ def show_best_pick(game, detail, book_rows, picks):
     st.subheader('Best picks by market')
     st.caption('A best pick needs a positive gap over break-even, two independent forecasts, and at least one qualified analyst on the exact selection.')
     offers = ranked_picks(game, detail, book_rows, picks)
+    forecasts = researched_probabilities(game, detail)
     if game['final'] or pd.Timestamp(game['date']) <= pd.Timestamp.now(tz='UTC'):
         st.info('This game has started. The rankings below are pregame references.')
     market_names = {'Moneyline': 'Moneyline', 'Spread': 'Spread', 'Total': 'Over/Under'}
@@ -1334,7 +1412,17 @@ def show_best_pick(game, detail, book_rows, picks):
             st.markdown(f'#### {heading}')
             best = next((offer for offer in offers if offer['key'][0] == market), None)
             if best is None:
-                st.caption('No matching forecast and quoted price.')
+                unpriced = [(key, models) for key, models in forecasts.items() if key[0] == market]
+                if unpriced:
+                    (_, side, line), models = max(unpriced, key=lambda row: mean(p for p, _ in row[1].values()))
+                    st.markdown('**Forecast available**')
+                    st.write(pick_description(game, market, side, line))
+                    st.metric('Estimated chance to win', f'{mean(p for p, _ in models.values()):.1%}')
+                    for model, (chance, url) in models.items():
+                        st.markdown(f'[{model}]({url}) · {chance:.1%}' if url else f'{model} · {chance:.1%}')
+                    st.caption('No sportsbook quote matches this selection and line.')
+                else:
+                    st.caption('No published forecast is available for this market.')
                 continue
             _, side, line = best['key']
             st.markdown(f"**{'Best pick' if best['recommended'] else 'No qualified pick · top comparison'}**")
@@ -1343,6 +1431,15 @@ def show_best_pick(game, detail, book_rows, picks):
             st.caption(f"{best['book']['Sportsbook']} {best['price']:+d} · break-even {best['break_even']:.1%} · gap {100*best['gap']:+.1f} pts")
             st.caption(best['book']['Feed'])
             st.write(f"**Qualified analysts:** {', '.join(row['name'] for row in best['backing']) or 'None at this line'}")
+            if not best['recommended']:
+                reasons = []
+                if best['gap'] <= 0:
+                    reasons.append('estimate does not clear break-even')
+                if len(best['models']) < 2:
+                    reasons.append('one model available at this line')
+                if not best['backing']:
+                    reasons.append('no qualified analyst at this line')
+                st.caption(' · '.join(reasons).capitalize())
             for model, (chance, url) in best['models'].items():
                 st.markdown(f'[{model}]({url}) · {chance:.1%}' if url else f'{model} · {chance:.1%}')
     st.caption('The win estimate is the simple average of the exact-match forecasts shown. Models can disagree. Historical analyst accuracy is tracked separately from the model probability.')
@@ -1544,6 +1641,9 @@ def main():
     [data-testid="stButton"] button:hover, [data-testid="stFormSubmitButton"] button:hover {
         background: #25466A; border-color: var(--grid-focus); color: white;
     }
+    [data-testid="stButton"] button[kind="primary"] {
+        background: #26577F; border-color: var(--grid-focus); color: #F4F7FF;
+    }
     [data-testid="stButton"] button:focus-visible, [data-testid="stFormSubmitButton"] button:focus-visible {
         outline: 2px solid var(--grid-focus); outline-offset: 2px;
     }
@@ -1591,13 +1691,17 @@ def main():
             <div class="gridiron-tag">NFL / COLLEGE FOOTBALL</div>
         </div>
     """, unsafe_allow_html=True)
-    league_col, week_col = st.columns([1, 2])
-    league = league_col.selectbox('League', list(LEAGUES), index=1)
+    st.session_state.setdefault('league_tile', 'College Football')
+    for column, (name, icon) in zip(st.columns(2), [('NFL', '🏈'), ('College Football', '🎓')]):
+        column.button(f'{icon} {name}', type='primary' if st.session_state.league_tile == name else 'secondary',
+                      width='stretch', key=f'league_tile_{name}',
+                      on_click=st.session_state.update, args=({'league_tile': name},))
+    league = st.session_state.league_tile
     today = pd.Timestamp.now(tz=CENTRAL).date()
     rounds = schedule_rounds(league)
     labels = list(rounds)
     current = next((i for i, (_, end) in enumerate(rounds.values()) if today <= end), len(labels) - 1)
-    label = week_col.selectbox('Schedule week · 2026 season', labels, index=current, key=f'round_{league}')
+    label = st.selectbox('Schedule week · 2026 season', labels, index=current, key=f'round_{league}')
     start, end = rounds[label]
     st.caption(f'{start:%b %d, %Y} – {end:%b %d, %Y}')
     with st.sidebar:
@@ -1633,10 +1737,16 @@ def main():
         st.info('No games have been listed for this week or round yet.' if not cached
                 else 'ESPN could not be reached and no saved games match these dates.')
         return
-    games.sort(key=lambda item: (item['final'], local_time(item['date'])))
+    games.sort(key=lambda item: (local_time(item['date']), item['away'], item['home']))
     by_id = {game['id']: game for game in games}
-    game_id = st.selectbox('Matchup', list(by_id), key=f'matchup_{league}',
-                           format_func=lambda event: f"{by_id[event]['away']} vs. {by_id[event]['home']}")
+    def matchup_option(event):
+        game = by_id[event]
+        kickoff = local_time(game['date']).strftime('%a %b %d · %I:%M %p CT')
+        return f"{kickoff} — {game['away']} vs. {game['home']}"
+
+    first_upcoming = next((i for i, game in enumerate(games) if not game['final']), 0)
+    game_id = st.selectbox('Matchup', list(by_id), index=first_upcoming,
+                           key=f'matchup_{league}_{label}', format_func=matchup_option)
     g = dict(by_id[game_id], sport_slug=LEAGUES[league])
     kickoff = local_time(g['date']).strftime('%a, %b %d · %I:%M %p %Z')
     matchup_banner(g, kickoff, cached)
@@ -1712,10 +1822,3 @@ def main():
 
 if __name__ == '__main__':
     main()
-
-
-
-
-
-
-
