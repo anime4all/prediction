@@ -1,3 +1,4 @@
+import {verifiedPublisherPicks} from './publisher-picks.mjs';
 import snapshots from './snapshots.mjs';
 import {centralDay} from './schedule.mjs';
 
@@ -23,14 +24,17 @@ export function published(game) {
   const original = exact ?? snapshots.find(row => (row.type !== 'id' || game.cbs_schedule) && match(row,game.away,game.home));
   const reversed = !original && snapshots.find(row => (row.type !== 'id' || game.cbs_schedule) && match(row,game.home,game.away));
   const found = original || reversed;
-  if (!found) return {analysts:[], records:[], estimates:[], books:[]};
+  const verified = verifiedPublisherPicks(game,day);
+  if (!found) return {analysts:verified, records:[], estimates:[], books:[]};
   const keyFor = ([market,side,line]) => [market,reversed ? swap(side) : side,line];
   return {
-    analysts:found.analysts.map(({Side, Line, ...row}) => {
+    analysts:[...verified,...found.analysts.filter(row=>!verified.some(pick=>
+      pick.Publisher===row.Publisher && pick.Analyst===row.Analyst && pick.Market===row.Market
+    )).map(({Side, Line, ...row}) => {
       const label = sideName(game,reversed ? swap(Side) : Side);
       return {...row, Pick: label + (row.Market === 'Spread' ? ' '+signed(Line) :
         row.Market === 'Total' ? ' '+Line : '')};
-    }),
+    })],
     records:found.records.map(row => ({...row,key:keyFor(row.key)})),
     estimates:found.estimates.map(([key,models]) => [keyFor(key),models]),
     books:found.books.map(({[found.away]:away,[found.home]:home,'Away ML':awayMoney,'Home ML':homeMoney,...row}) => ({
