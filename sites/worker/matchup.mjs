@@ -1,4 +1,5 @@
-import {cbsTeamPage,parseCbsResults,parseCbsRoster} from './cbs.mjs';
+import {gameActives,supplementalInjuries} from './availability.mjs';
+import {cbsTeamPage,parseCbsResults} from './cbs.mjs';
 import {probabilities, published, ranked} from './analysis.mjs';
 import {bettingSplits} from './splits.mjs';
 import {centralDay, espn, parseEvents} from './schedule.mjs';
@@ -36,17 +37,6 @@ function projection([away,home], game, league) {
     (home['Points/game']+away['Allowed/game']+advantage)/2];
 }
 
-function espnRoster(data) {
-  function players(items) {
-    return items.flatMap(item => item.items ? players(item.items) :
-      item.displayName || item.fullName ? [{
-        '#':item.jersey, Player:item.displayName || item.fullName,
-        Position:item.position?.abbreviation, Status:item.status?.type,
-      }] : []);
-  }
-  return players(data.athletes ?? []);
-}
-
 export async function matchup(league, game, env) {
   const warnings = game.schedule_snapshot
     ? ['Live schedule unavailable. Matchup and archived lines are shown from published snapshots.'] : game.cbs_schedule ? ['Schedule from CBS Sports. Sportsbook lines from The Odds API when available.'] :
@@ -63,9 +53,7 @@ export async function matchup(league, game, env) {
         .then(data=>history(data.events ?? [],id,Date.parse(game.date))) : []),
     env.ODDS_API_KEY && !game.final && !game.date_only ? getOdds(league,env.ODDS_API_KEY) : [],
     bettingSplits({...game,final:game.final || game.date_only},league),
-    ...ids.map((id,i) => cbsTeams[i]
-      ? cbsTeamPage(cbsTeams[i],'roster').then(html=>parseCbsRoster(html,league))
-      : id ? espn(league,'/teams/'+id+'/roster',{}).then(espnRoster) : []),
+    supplementalInjuries(league,game),
   ]);
   const data = (index, warning, fallback) => {
     if (sources[index].status === 'fulfilled') return sources[index].value;
@@ -74,7 +62,7 @@ export async function matchup(league, game, env) {
   };
   const detail = data(0,'ESPN matchup details unavailable.',{});
   const logs = ids.map((_,i) => data(i+1,'One team history feed is unavailable.',[]));
-  const rosters = ids.map((_,i) => data(i+5,'One team roster feed is unavailable.',[]));
+  const rosters = gameActives(detail,ids);
   const teams = logs.map(teamStats);
   const recent = logs.flatMap((rows,i) => rows.slice(-5).reverse().map(row => ({
     Team:i === 0 ? game.away : game.home, Opponent:row.home ? row.game.away : row.game.home,
@@ -92,6 +80,9 @@ export async function matchup(league, game, env) {
   const injuries = (detail.injuries ?? []).flatMap(group => (group.injuries ?? []).map(item => ({
     Team:group.team?.displayName, Player:item.athlete?.displayName, Status:item.status,
   })));
+  const supplemental = data(5,'Supplemental injury report unavailable.',[]);
+  const names = new Set(injuries.map(row=>row.Team+'|'+row.Player));
+  injuries.push(...supplemental.filter(row=>!names.has(row.Team+'|'+row.Player)));
   const snapshot = published(game);
   books.push(...snapshot.books.filter(row => !books.some(book => book.Sportsbook === row.Sportsbook)));
   const score = projection(teams,game,league);
@@ -101,7 +92,7 @@ export async function matchup(league, game, env) {
     score_source:score ? 'Projected from each team’s completed games, scoring and points allowed. Results: '+
       (game.cbs_schedule ? 'CBS Sports.' : 'ESPN.') :
       'A projection needs at least four completed games for each team.',
-    roster_source:game.cbs_schedule ? 'CBS Sports' : 'ESPN',
+    roster_source:'ESPN game roster',
     books, teams, recent, injuries, rosters, history:spreadHistory, warnings,
     retrieved:new Date().toISOString()};
 }
