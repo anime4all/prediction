@@ -46,3 +46,18 @@ the Python host's HTTPS origin and store the same `NATIVE_BACKEND_TOKEN` as a
 runtime secret. Package `sites/index.js` at `dist/server/index.js`.
 Keep the Site owner-private while testing authenticated access, upstream odds,
 and persistence after a backend restart.
+
+## Sites-native Worker
+
+The Sites-native implementation lives in `sites/worker`. It serves the native
+dashboard, schedule and matchup endpoints without the separate Python host.
+The tracked Python service and Docker setup remain available as a separate
+deployment option.
+
+Set the Sites project ID and D1 binding `DB` in the local hosting manifest.
+Install with `npm --prefix sites ci` and build with
+`npm --prefix sites run build`. Sites applies the tracked initial D1 migration
+from `drizzle/`. Configure `ODDS_API_KEY` as a Sites runtime secret to enable
+The Odds API. The key stays on the Worker and is never included in responses.
+Published analyst and sportsbook snapshots come from the tracked Python
+source and can be regenerated with `python sites/export-snapshots.py`.

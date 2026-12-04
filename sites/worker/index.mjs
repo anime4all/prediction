@@ -1,3 +1,4 @@
+import html from '../../native/index.html';
 import {matchup} from './matchup.mjs';
 import {centralDay, gamesFor, leagueSlugs, rounds} from './schedule.mjs';
 
@@ -9,6 +10,11 @@ export default {
   async fetch(request, env = {}) {
     const url = new URL(request.url);
     if (request.method !== 'GET') return json({detail: 'Method not allowed'}, 405);
+    if (url.pathname === '/') return new Response(html,{headers:{
+      'Content-Type':'text/html; charset=utf-8',
+      'Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https://a.espncdn.com https://a1.espncdn.com; base-uri 'none'; frame-ancestors 'self'",
+      'X-Content-Type-Options':'nosniff',
+    }});
     if (!['/api/rounds', '/api/games', '/api/matchup'].includes(url.pathname)) {
       return json({detail: 'Route unavailable in the current Worker build'}, 404);
     }

@@ -1,3 +1,5 @@
+import {probabilities, published, ranked} from './analysis.mjs';
+import {bettingSplits} from './splits.mjs';
 import {espn, parseEvents} from './schedule.mjs';
 import {getOdds, marketRows} from './odds.mjs';
 import {recordSpreads} from './history.mjs';
@@ -40,6 +42,7 @@ export async function matchup(league, game, env) {
     espn(league,'/summary',{event:game.id}),
     ...[game.aid,game.hid].map(id => espn(league,'/teams/'+id+'/schedule',{season:year})),
     env.ODDS_API_KEY && !game.final ? getOdds(league,env.ODDS_API_KEY) : [],
+    bettingSplits(game,league),
   ]);
   const data = (index, warning, fallback) => {
     if (sources[index].status === 'fulfilled') return sources[index].value;
@@ -66,7 +69,12 @@ export async function matchup(league, game, env) {
   const injuries = (detail.injuries ?? []).flatMap(group => (group.injuries ?? []).map(item => ({
     Team:group.team?.displayName, Player:item.athlete?.displayName, Status:item.status,
   })));
-  return {game, score:projection(teams,game,league),
+  const snapshot = published(game);
+  books.push(...snapshot.books.filter(row => !books.some(book => book.Sportsbook === row.Sportsbook)));
+  const score = projection(teams,game,league);
+  return {game, score, analysts:snapshot.analysts, analyst_records:snapshot.records,
+    probabilities:probabilities(game,books,score,logs), ranked:ranked(books,game,detail,snapshot),
+    ...data(4,'Betting splits unavailable.',{splits:[],splits_live:false}),
     score_source:'Gridiron scoring baseline using season scoring and points allowed.',
     books, teams, recent, injuries, history:spreadHistory, warnings,
     retrieved:new Date().toISOString()};

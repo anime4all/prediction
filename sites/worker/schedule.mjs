@@ -48,6 +48,8 @@ export function parseEvents(events) {
       id: String(event.id), date: event.date, season: event.season?.year,
       away: away.team.displayName, home: home.team.displayName,
       aid: String(away.team.id), hid: String(home.team.id),
+      away_aliases: [away.team.shortDisplayName, away.team.location].filter(Boolean),
+      home_aliases: [home.team.shortDisplayName, home.team.location].filter(Boolean),
       away_logo: away.team.logo, home_logo: home.team.logo,
       a: Number(away.score?.value ?? away.score ?? 0),
       h: Number(home.score?.value ?? home.score ?? 0),
