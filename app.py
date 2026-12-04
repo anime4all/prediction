@@ -317,7 +317,10 @@ def sportsbook_table(game, detail, live_rows):
         entry = books.setdefault(book, {'Sportsbook': book, 'Feed': row.get('Feed', 'The Odds API'), 'Source': row.get('Source')})
         price = f"{row['Odds']:+g}"
         if row['Market'] == 'Spread':
-            entry[game[row['Side']]] = f"{row['Line']:+g} ({price})"
+            side = str(row.get('Side', '')).strip().lower()
+            if side not in ('away', 'home') or not game.get(side):
+                continue
+            entry[game[side]] = f"{row['Line']:+g} ({price})"
         elif row['Market'] == 'Total':
             entry[row['Side']] = f"{row['Line']:g} ({price})"
             if row['Side'] == 'Over':
