@@ -1,4 +1,5 @@
 import {fetchWithTimeout} from './fetch.mjs';
+import {getOdds} from './odds.mjs';
 import snapshots from './snapshots.mjs';
 const central = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', dateStyle: 'short' });
 export const leagueSlugs = new Map([['NFL', 'nfl'], ['College Football', 'college-football']]);
@@ -71,7 +72,7 @@ export async function espn(league, route, params) {
     const url = new URL('/apis/site/v2/sports/football/' + leagueSlugs.get(league) + route, 'https://' + host);
     url.search = new URLSearchParams(params);
     try {
-      const response = await fetchWithTimeout(url, {redirect:'error',headers:{Accept:'application/json'}}, 6000);
+      const response = await fetchWithTimeout(url, {headers:{Accept:'application/json'}}, 6000);
       if (response.ok) return await response.json();
       failures.push(host + ' HTTP ' + response.status);
     } catch (error) {
@@ -81,19 +82,48 @@ export async function espn(league, route, params) {
   throw new Error(failures.join('; '));
 }
 
-export async function gamesFor(league, [, start, end, filter]) {
-  const params = {dates: start.replaceAll('-', '') + '-' + end.replaceAll('-', ''), limit: '400'};
+export async function gamesFor(league, [, start, end, filter], key) {
+  const dates = value => value.replaceAll('-', '');
+  const params = {dates: dates(start) + '-' + dates(end), limit:'400'};
   if (league === 'College Football') params.groups = '80';
-  const result = await espn(league, '/scoreboard', params);
-  if (!Array.isArray(result.events)) throw new Error('Scoreboard response missing events');
-  return parseEvents(result.events).filter(game => {
+  const inWindow = game => {
     const day = centralDay(new Date(game.date));
     return start <= day && day <= end && (!filter || filter.test(game.event_label));
-  }).sort((left, right) => Date.parse(left.date) - Date.parse(right.date));
+  };
+  const sort = games => games.sort((left, right) => Date.parse(left.date) - Date.parse(right.date));
+  try {
+    const result = await espn(league, '/scoreboard', params);
+    if (!Array.isArray(result.events)) throw new Error('Scoreboard response missing events');
+    return sort(parseEvents(result.events).filter(inWindow));
+  } catch (error) {
+    if (key && !filter) {
+      try {
+        const odds = await getOdds(league,key);
+        const games = odds.flatMap(event => {
+          if (!/^[a-z0-9]+$/i.test(event.id) || !event.away_team || !event.home_team ||
+              !Number.isFinite(Date.parse(event.commence_time))) return [];
+          return [{id:'odds-'+event.id, date:event.commence_time, away:event.away_team, home:event.home_team,
+            status:'Sportsbook schedule', source:'The Odds API', odds_schedule:true}];
+        }).filter(inWindow);
+        if (games.length) return sort(games);
+      } catch {
+        // Preserve the ESPN error for diagnostics without exposing the odds request URL.
+      }
+    }
+    throw error;
+  }
 }
 
 export function publishedSchedule(league, [, start, end, filter]) {
-  if (league !== 'College Football' || filter) return [];
+  if (filter) return [];
+  if (league === 'NFL') {
+    if (start > '2026-12-03' || end < '2026-12-07') return [];
+    return snapshots.flatMap((row,index) => row.type !== 'nfl' ? [] : [{
+      id:'published-'+index, date:'2026-12-06', date_only:true, period:'Dec 3–7',
+      away:row.away.replace(/^Team /,''), home:row.home.replace(/^Team /,''),
+      status:'Published Week 13 preview', source:'Published analyst preview', schedule_snapshot:true,
+    }]);
+  }
   return snapshots.flatMap((row, index) => {
     if (row.type === 'nfl' || row.date < start || row.date > end) return [];
     return [{id:row.id || 'published-' + index, date:row.date,

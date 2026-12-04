@@ -54,7 +54,7 @@ export async function bettingSplits(game, league) {
     try {
       let cached = pageCache.get(url);
       if (!cached || cached.expires <= Date.now()) {
-        const promise = fetchWithTimeout(url,{redirect:'error'},5000).then(response => {
+        const promise = fetchWithTimeout(url,{},5000).then(response => {
           if (!response.ok) throw new Error('DraftKings splits unavailable');
           return response.text();
         });

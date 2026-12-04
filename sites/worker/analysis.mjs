@@ -13,8 +13,8 @@ export function published(game) {
   function match(entry, away, home) {
     if (entry.type === 'nfl') {
       return day >= '2026-12-03' && day <= '2026-12-07' &&
-        away.endsWith(' '+entry.away.split(' ').at(-1)) &&
-        home.endsWith(' '+entry.home.split(' ').at(-1));
+        [away,away.split(' ').at(-1)].includes(entry.away.split(' ').at(-1)) &&
+        [home,home.split(' ').at(-1)].includes(entry.home.split(' ').at(-1));
     }
     const school = (team,name) => team === name || team.startsWith(name+' ');
     return day === entry.date && school(away,entry.away) && school(home,entry.home);
