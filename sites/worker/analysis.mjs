@@ -45,7 +45,32 @@ function offer(value) {
   return found ? [found[1] === 'PK' ? 0 : Number(found[1]),Number(found[2])] : [null,null];
 }
 
-export function ranked(books, game, detail, published) {
+function simulatedResults(score, logs, spread) {
+  if (!score || !logs.every(log => log.length >= 4)) return [];
+  const residuals = logs.map(log => {
+    const values = log.map(row => spread ? row.points-row.allowed : row.points+row.allowed);
+    const average = mean(values);
+    return values.map(value => value-average);
+  });
+  const base = spread ? score[1]-score[0] : score[0]+score[1];
+  return residuals[0].flatMap(a => residuals[1].map(h =>
+    Math.round(base+(spread ? h-a : h+a)/Math.SQRT2)));
+}
+
+function modelChance(trials, market, side, line) {
+  const target = market === 'Moneyline' ? 0 :
+    market === 'Spread' ? (side === 'Home' ? -line : line) : line;
+  const above = side === 'Home' || side === 'Over';
+  let wins=0, decisions=0;
+  for (const value of trials) {
+    if (value === target) continue;
+    decisions++;
+    if (above ? value > target : value < target) wins++;
+  }
+  return decisions ? wins/decisions : null;
+}
+
+export function ranked(books, game, detail, published, score, logs = [[],[]]) {
   const modelsByKey = new Map(published.estimates.map(([key,models]) => [encode(key),{...models}]));
   const predictor = detail.predictor;
   const away = Number(predictor?.awayTeam?.gameProjection);
@@ -56,6 +81,8 @@ export function ranked(books, game, detail, published) {
       modelsByKey.set(key,{...modelsByKey.get(key),'ESPN Analytics':[value/(away+home),null]});
     }
   }
+  const margin = simulatedResults(score,logs,true);
+  const total = simulatedResults(score,logs,false);
   const best = new Map();
   const markets = [['Moneyline','Away','Away ML'],['Moneyline','Home','Home ML'],
     ['Spread','Away',game.away],['Spread','Home',game.home],['Total','Over','Over'],['Total','Under','Under']];
@@ -65,19 +92,31 @@ export function ranked(books, game, detail, published) {
       if (!Number.isInteger(price) || Math.abs(price) < 100) continue;
       const key = [market,side,line];
       const id = encode(key);
-      const models = modelsByKey.get(id);
-      if (!models) continue;
+      const external = modelsByKey.get(id);
+      const baseline = external ? null : modelChance(market === 'Total' ? total : margin,market,side,line);
+      if (!external && baseline === null) continue;
+      const models = external ?? {'Gridiron scoring model':[baseline,null]};
       const break_even = implied(price);
-      if (best.has(id) && best.get(id).break_even <= break_even) continue;
+      const archived = /snapshot/i.test(book.Feed ?? '');
+      const existing = best.get(id);
+      if (existing && (Number(existing.archived)<Number(archived) ||
+          (existing.archived === archived && existing.break_even <= break_even))) continue;
       const backing = published.records.filter(row => row.eligible && encode(row.key) === id);
       const chance = mean(Object.values(models).map(([value]) => value));
       const gap = Math.round((chance-break_even)*1e6)/1e6;
-      best.set(id,{key,price,book,models,break_even,backing,chance,gap,
-        recommended:gap > 0 && Object.keys(models).length >= 2 && backing.length > 0});
+      const reasons = [
+        ...(archived ? ['archived price'] : []),
+        ...(gap <= 0 ? ['estimate below break-even'] : []),
+        ...(!external || Object.keys(external).length < 2 ? ['fewer than two independent published forecasts'] : []),
+        ...(!backing.length ? ['no qualifying analyst at this selection and line'] : []),
+      ];
+      best.set(id,{key,price,book,models,break_even,backing,chance,gap,archived,reasons,
+        baseline:!external,recommended:!reasons.length});
     }
   }
   return [...best.values()].sort((a,b) => Number(b.recommended)-Number(a.recommended) ||
-    b.gap-a.gap || b.backing.length-a.backing.length || Object.keys(b.models).length-Object.keys(a.models).length);
+    Number(a.archived)-Number(b.archived) || b.gap-a.gap ||
+    b.backing.length-a.backing.length || Object.keys(b.models).length-Object.keys(a.models).length);
 }
 
 export function probabilities(game, books, score, logs) {
@@ -85,17 +124,7 @@ export function probabilities(game, books, score, logs) {
   return [true,false].flatMap(spread => {
     const market = spread ? 'Spread' : 'Full-game total';
     const [first,second] = spread ? [game.home,game.away] : ['Over','Under'];
-    let trials = [];
-    if (score && logs.every(log => log.length >= 4)) {
-      const residuals = logs.map(log => {
-        const values = log.map(row => spread ? row.points-row.allowed : row.points+row.allowed);
-        const average = mean(values);
-        return values.map(value => value-average);
-      });
-      const base = spread ? score[1]-score[0] : score[0]+score[1];
-      trials = residuals[0].flatMap(a => residuals[1].map(h =>
-        Math.round(base+(spread ? h-a : h+a)/Math.SQRT2)));
-    }
+    const trials = simulatedResults(score,logs,spread);
     return books.flatMap(book => {
       const [line,price] = offer(book[first]), [other,secondPrice] = offer(book[second]);
       if (line === null || other !== (spread ? -line : line)) return [];

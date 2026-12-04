@@ -87,7 +87,7 @@ export async function matchup(league, game, env) {
   books.push(...snapshot.books.filter(row => !books.some(book => book.Sportsbook === row.Sportsbook)));
   const score = projection(teams,game,league);
   return {game, score, analysts:snapshot.analysts, analyst_records:snapshot.records,
-    probabilities:probabilities(game,books,score,logs), ranked:ranked(books,game,detail,snapshot),
+    probabilities:probabilities(game,books,score,logs), ranked:ranked(books,game,detail,snapshot,score,logs),
     ...data(4,'Betting splits unavailable.',{splits:[],splits_live:false}),
     score_source:score ? 'Projected from each team’s completed games, scoring and points allowed. Results: '+
       (game.cbs_schedule ? 'CBS Sports.' : 'ESPN.') :
