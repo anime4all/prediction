@@ -1,0 +1,87 @@
+const central = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', dateStyle: 'short' });
+export const leagueSlugs = new Map([['NFL', 'nfl'], ['College Football', 'college-football']]);
+
+export function centralDay(date) {
+  const parts = Object.fromEntries(central.formatToParts(date).map(({type,value}) => [type,value]));
+  return [parts.year, parts.month.padStart(2,'0'), parts.day.padStart(2,'0')].join('-');
+}
+
+function offset(day, count) {
+  const date = new Date(day + 'T00:00:00Z');
+  date.setUTCDate(date.getUTCDate() + count);
+  return date.toISOString().slice(0, 10);
+}
+
+const playoffs = [
+  ['Wild Card', '2027-01-16', '2027-01-18'],
+  ['Divisional Round', '2027-01-23', '2027-01-24'],
+  ['AFC & NFC Championships', '2027-01-31', '2027-01-31'],
+  ['Super Bowl LXI', '2027-02-14', '2027-02-14'],
+];
+const postseason = [
+  ['Week 14 · Conference Championships', '2026-12-01', '2026-12-07'],
+  ['Week 15', '2026-12-08', '2026-12-14'],
+  ['CFP First Round', '2026-12-18', '2026-12-19', /(?:CFP|College Football Playoff).*first round|first round.*(?:CFP|College Football Playoff)/i],
+  ['CFP Quarterfinals', '2026-12-30', '2027-01-01', /quarterfinal|Fiesta Bowl|Cotton Bowl|Peach Bowl|Rose Bowl/i],
+  ['CFP Semifinals', '2027-01-14', '2027-01-15', /semifinal|Orange Bowl|Sugar Bowl/i],
+  ['CFP National Championship', '2027-01-25', '2027-01-25', /national championship|national title/i],
+];
+
+export function rounds(league) {
+  const pro = league === 'NFL';
+  const opener = pro ? '2026-09-09' : '2026-08-25';
+  const regular = Array.from({length: pro ? 18 : 14}, (_, index) => [
+    'Week ' + (index + Number(pro)), offset(opener, index * 7), offset(opener, index * 7 + 6)
+  ]);
+  return [...regular, ...(pro ? playoffs : postseason)];
+}
+
+export function parseEvents(events) {
+  return events.flatMap(event => {
+    const competition = event.competitions?.[0];
+    const away = competition?.competitors?.find(team => team.homeAway === 'away');
+    const home = competition?.competitors?.find(team => team.homeAway === 'home');
+    if (!away?.team?.id || !home?.team?.id || !/^\d+$/.test(event.id) ||
+        !Number.isFinite(Date.parse(event.date))) return [];
+    const status = (event.status || competition.status)?.type;
+    return [{
+      id: String(event.id), date: event.date, season: event.season?.year,
+      away: away.team.displayName, home: home.team.displayName,
+      aid: String(away.team.id), hid: String(home.team.id),
+      away_logo: away.team.logo, home_logo: home.team.logo,
+      a: Number(away.score?.value ?? away.score ?? 0),
+      h: Number(home.score?.value ?? home.score ?? 0),
+      venue: competition.venue?.fullName ?? 'Unknown',
+      status: status?.description || status?.shortDetail || 'Scheduled',
+      final: Boolean(status?.completed && ['STATUS_FINAL', 'STATUS_FINAL_OVERTIME'].includes(status.name)),
+      neutral: Boolean(competition.neutralSite),
+      event_label: [event.name, ...(competition.notes ?? []).map(note => note.headline)].join(' '),
+      source: 'ESPN scoreboard',
+    }];
+  });
+}
+
+export async function espn(league, route, params) {
+  for (const host of ['site.api.espn.com', 'site.web.api.espn.com']) {
+    const url = new URL('/apis/site/v2/sports/football/' + leagueSlugs.get(league) + route, 'https://' + host);
+    url.search = new URLSearchParams(params);
+    try {
+      const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(6000) });
+      if (response.ok) return await response.json();
+    } catch {
+      // Try the second ESPN host when the primary request fails.
+    }
+  }
+  throw new Error('ESPN feed unavailable');
+}
+
+export async function gamesFor(league, [, start, end, filter]) {
+  const params = {dates: start.replaceAll('-', '') + '-' + end.replaceAll('-', ''), limit: '400'};
+  if (league === 'College Football') params.groups = '80';
+  const result = await espn(league, '/scoreboard', params);
+  if (!Array.isArray(result.events)) throw new Error('Scoreboard response missing events');
+  return parseEvents(result.events).filter(game => {
+    const day = centralDay(new Date(game.date));
+    return start <= day && day <= end && (!filter || filter.test(game.event_label));
+  }).sort((left, right) => Date.parse(left.date) - Date.parse(right.date));
+}
