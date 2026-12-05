@@ -41,6 +41,8 @@ export function parseCbsSchedule(html) {
     games.push({
       id:'cbs-'+eventId, date:clock ? kickoff(date,clock) : date, date_only:!clock,
       away:name(teams[0][2]), home:name(teams[1][2]),
+      away_aliases:[plain(cells[0]).replace(/^\d+\s+/, '')],
+      home_aliases:[plain(cells[1]).replace(/^\d+\s+/, '')],
       away_logo:logo(cells[0]), home_logo:logo(cells[1]),
       away_cbs:teamPath(teams[0]), home_cbs:teamPath(teams[1]),
       venue:cells.length >= 5 ? plain(cells[4]) : undefined,

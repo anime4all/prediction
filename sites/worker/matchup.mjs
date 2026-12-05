@@ -1,4 +1,5 @@
-import {gameActives,supplementalInjuries} from './availability.mjs';
+import {splitMovement} from './split-history.mjs';
+import {displayInjury,gameActives,supplementalInjuries} from './availability.mjs';
 import {cbsTeamPage,parseCbsResults} from './cbs.mjs';
 import {probabilities, published, ranked} from './analysis.mjs';
 import {bettingSplits} from './splits.mjs';
@@ -78,21 +79,32 @@ export async function matchup(league, game, env) {
     warnings.push('Spread history storage unavailable.');
   }
   const injuries = (detail.injuries ?? []).flatMap(group => (group.injuries ?? []).map(item => ({
-    Team:group.team?.displayName, Player:item.athlete?.displayName, Status:item.status,
+    Team:group.team?.displayName, Player:item.athlete?.displayName, Position:item.athlete?.position?.abbreviation,
+    Injury:item.details?.type ?? item.details?.location ?? item.type?.description, Status:item.status,
   })));
   const supplemental = data(5,'Supplemental injury report unavailable.',[]);
-  const names = new Set(injuries.map(row=>row.Team+'|'+row.Player));
-  injuries.push(...supplemental.filter(row=>!names.has(row.Team+'|'+row.Player)));
+  const names = new Set(supplemental.map(row=>row.Team+'|'+row.Player));
+  const reports = [...supplemental,...injuries.filter(row=>!names.has(row.Team+'|'+row.Player))];
+  const splitFeed = data(4,'Betting splits unavailable.',{splits:[],splits_live:false});
+  let split_changes = [];
+  try {
+    split_changes = await splitMovement(env.DB,game,splitFeed);
+  } catch {
+    warnings.push('DraftKings split movement history is unavailable.');
+  }
+  if (!split_changes.some(row=>row.Market==='Spread')) split_changes.push(...(splitFeed.split_snapshots ?? []));
+  const injuryReport = reports.map(row=>displayInjury(row,
+    rosters[row.Team===game.away ? 0 : row.Team===game.home ? 1 : -1]?.map(player=>player.Player) ?? []));
   const snapshot = published(game);
   books.push(...snapshot.books.filter(row => !books.some(book => book.Sportsbook === row.Sportsbook)));
   const score = projection(teams,game,league);
   return {game, score, analysts:snapshot.analysts, analyst_records:snapshot.records,
     probabilities:probabilities(game,books,score,logs), ranked:ranked(books,game,detail,snapshot,score,logs),
-    ...data(4,'Betting splits unavailable.',{splits:[],splits_live:false}),
+    ...splitFeed, split_changes,
     score_source:score ? 'Projected from each team’s completed games, scoring and points allowed. Results: '+
       (game.cbs_schedule ? 'CBS Sports.' : 'ESPN.') :
       'A projection needs at least four completed games for each team.',
     roster_source:'ESPN game roster',
-    books, teams, recent, injuries, rosters, history:spreadHistory, warnings,
+    books, teams, recent, injuries:injuryReport, rosters, history:spreadHistory, warnings,
     retrieved:new Date().toISOString()};
 }

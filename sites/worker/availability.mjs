@@ -1,3 +1,4 @@
+import {centralDay} from './schedule.mjs';
 import {fetchWithTimeout} from './fetch.mjs';
 
 const cbs = 'https://www.cbssports.com/nfl/injuries/';
@@ -53,11 +54,43 @@ export function linesInjuries(html, game, url) {
   }));
 }
 
+const conferenceGames = [
+  ['Wake Forest','Miami','2026-12-05-wake-forest-at-miami'],
+  ['Toledo','Buffalo','2026-12-05-toledo-at-buffalo'],
+  ['Texas','Georgia','2026-12-05-texas-at-georgia'],
+  ['Indiana','UCLA','2026-12-05-indiana-at-ucla'],
+  ['North Texas','UTSA','2026-12-05-north-texas-at-utsa'],
+];
+
+export function conferenceInjuries(html, game, url) {
+  const updated = /Latest:\s*([^<]{1,100})/i.exec(html)?.[1]?.trim();
+  const sections = [...html.matchAll(/<h3\b[^>]*>\s*<a\b[^>]*>([^<]+)<\/a>[\s\S]*?<\/h3>(?:(?!<h[23]\b)[\s\S])*?(<table\b[\s\S]*?<\/table>)/gi)];
+  return sections.flatMap(([,heading,table])=>{
+    const school = clean(heading);
+    const team = [game.away,game.home].find(name=>name===school || name.startsWith(school+' '));
+    if (!team || !table.includes('Report history')) return [];
+    return rows(table).flatMap(cells=>{
+      if (cells.length !== 4) return [];
+      const [player,Position,Status] = cells.map(clean);
+      const Player = player.replace(/\s+#\d+$/, '');
+      return Player && Status ? [{Team:team,Player,Position,Status,Injury:'Not disclosed',
+        Updated:updated,Source:url}] : [];
+    });
+  });
+}
+
 export async function supplementalInjuries(league, game) {
   if (league === 'NFL') {
     // This feed is current team reporting, so do not attach it to old games.
     if (Math.abs(Date.parse(game.date)-Date.now()) > 7*86400000) return [];
     return cbsInjuries(await loadReport(cbs),game);
+  }
+  const day = game.date_only ? game.date : centralDay(new Date(game.date));
+  const match = day === '2026-12-05' && conferenceGames.find(([a,b])=>
+    (game.away.startsWith(a) && game.home.startsWith(b)) || (game.home.startsWith(a) && game.away.startsWith(b)));
+  if (match) {
+    const url = 'https://kickoffstatus.com/games/'+match[2]+'/';
+    return conferenceInjuries(await loadReport(url),game,url);
   }
   const url = collegeReports.get(game.id);
   return url ? linesInjuries(await loadReport(url),game,url) : [];
@@ -74,4 +107,22 @@ export function gameActives(detail, ids) {
       return name ? [{'#':entry.jersey ?? player.jersey,Player:name,Position:entry.position?.abbreviation ?? player.position?.abbreviation}] : [];
     });
   });
+}
+
+export function injuryStatus(value) {
+  const text = String(value ?? '').trim();
+  if (/\b(?:will not play|ruled out|inactive|out for (?:the )?(?:game|season)|injured reserve|reserve\/pup|reserve\/nfi)\b/i.test(text) ||
+      /(?:^|[.;]\s*)out(?:\s*[.:-]|$)|^ir\b/i.test(text)) return 'Out';
+  if (/\bdoubtful\b/i.test(text)) return 'Doubtful';
+  if (/\b(?:questionable|game[- ]time decision|uncertain)\b/i.test(text)) return 'Questionable';
+  if (/\b(?:probable|expected to play|likely to play|should play|good to go)\b/i.test(text)) return 'Expected to play';
+  if (/\b(?:cleared to play|will play|available for|active for)\b|^(?:active|available|cleared)$/i.test(text)) return 'Available';
+  return 'Unconfirmed';
+}
+
+export function displayInjury(row, activePlayers) {
+  const match = activePlayers.some(player=>key(player)===key(row.Player));
+  const report = row.Status ?? '';
+  return {...row, Injury:row.Injury?.trim() || 'Not disclosed',
+    Status:match ? 'Available' : injuryStatus(report), 'Report detail':report};
 }
