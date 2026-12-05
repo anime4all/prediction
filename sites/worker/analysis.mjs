@@ -1,3 +1,4 @@
+import {externalAnalystPicks} from './external-analysts.mjs';
 import {verifiedPublisherPicks} from './publisher-picks.mjs';
 import snapshots from './snapshots.mjs';
 import {centralDay} from './schedule.mjs';
@@ -24,7 +25,7 @@ export function published(game) {
   const original = exact ?? snapshots.find(row => (row.type !== 'id' || game.cbs_schedule) && match(row,game.away,game.home));
   const reversed = !original && snapshots.find(row => (row.type !== 'id' || game.cbs_schedule) && match(row,game.home,game.away));
   const found = original || reversed;
-  const verified = verifiedPublisherPicks(game,day);
+  const verified = [...externalAnalystPicks(game,day),...verifiedPublisherPicks(game,day)];
   if (!found) return {analysts:verified, records:[], estimates:[], books:[]};
   const keyFor = ([market,side,line]) => [market,reversed ? swap(side) : side,line];
   return {

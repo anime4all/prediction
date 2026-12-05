@@ -96,11 +96,31 @@ export async function matchup(league, game, env) {
   const injuryReport = reports.map(row=>displayInjury(row,
     rosters[row.Team===game.away ? 0 : row.Team===game.home ? 1 : -1]?.map(player=>player.Player) ?? []));
   const snapshot = published(game);
+  const latestQuote = books.flatMap(book=>Object.values(book.quote_updated ?? {}))
+    .filter(value=>Number.isFinite(Date.parse(value))).sort().at(-1);
+  const injuryReports = [...new Set(injuryReport.map(row=>row.Source ?
+    new URL(row.Source).hostname.replace(/^www\./,'') : 'ESPN'))];
+  const source_status = [
+    {Source:game.source, Data:'Schedule', Status:game.schedule_snapshot ? 'Saved snapshot' : 'Loaded',
+      Website:game.source_url},
+    {Source:game.cbs_schedule ? 'CBS Sports' : 'ESPN', Data:'Team results',
+      Status:logs.every(log=>log.length) ? 'Loaded' : logs.some(log=>log.length) ? 'One team loaded' : 'No results available'},
+    {Source:'The Odds API',Data:'Sportsbook lines',
+      Status:books.length ? 'Quotes available' : sources[3].status === 'rejected' ? 'Feed unavailable' :
+        game.final ? 'Game final' : 'No current quotes', Updated:latestQuote, Website:'https://the-odds-api.com/'},
+    {Source:'DraftKings Network',Data:'Betting splits',
+      Status:splitFeed.splits_live ? 'Loaded' : splitFeed.splits.length || split_changes.some(row=>row.archived) ?
+        'Saved snapshot available' : 'No current splits', Updated:splitFeed.splits_observed, Website:splitFeed.splits_source},
+    ...injuryReports.map(Source=>({Source,Data:'Injury report',Status:'Report available',
+      Website:injuryReport.find(row=>row.Source && new URL(row.Source).hostname.replace(/^www\./,'')===Source)?.Source})),
+  ];
+  if (injuryReports.length===0) source_status.push({Source:'Injury feeds',Data:'Injury report',
+    Status:sources[5].status==='rejected' ? 'Feed unavailable' : 'No matchup report available'});
   books.push(...snapshot.books.filter(row => !books.some(book => book.Sportsbook === row.Sportsbook)));
   const score = projection(teams,game,league);
   return {game, score, analysts:snapshot.analysts, analyst_records:snapshot.records,
     probabilities:probabilities(game,books,score,logs), ranked:ranked(books,game,detail,snapshot,score,logs),
-    ...splitFeed, split_changes,
+    ...splitFeed, split_changes, source_status,
     score_source:score ? 'Projected from each team’s completed games, scoring and points allowed. Results: '+
       (game.cbs_schedule ? 'CBS Sports.' : 'ESPN.') :
       'A projection needs at least four completed games for each team.',
